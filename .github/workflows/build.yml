@@ -9,8 +9,15 @@ on:
       - '.github/workflows/build.yml'
       - '.github/workflows/pull-request.yml'
       - '.gitignore'
-      - .devcontainer/devcontainer.json
+      - '.devcontainer/**'
+      - '.github/workflows/devcontainer.yml'
+      - '.vscode/**'
+      - 'dev'
+      - '.mcdevtools/**'
       - 'CONTRIBUTING.md'
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - 'docs/**'
       - 'LICENSE'
       - 'README.md'
 

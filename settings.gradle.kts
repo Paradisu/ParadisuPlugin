@@ -1,5 +1,6 @@
 include(":core")
 include(":database")
+include(":integration-tests")
 include(":paper")
 include(":velocity")
 
@@ -14,3 +15,7 @@ pluginManagement {
 plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version ("1.0.0")
 }
+
+// mcdevtools:begin
+includeBuild("dev/java") { name = "mcdevtools" }
+// mcdevtools:end

@@ -1,0 +1,63 @@
+{
+    // Builds the Dockerfile locally (use when editing the Dockerfile or GHCR is unreachable). Keep in sync with ../devcontainer.json.
+    "name": "Paradisu (build locally)",
+    "dockerComposeFile": ["../docker-compose.yml", "../docker-compose.local.yml"],
+    // The submodule has to be checked out first (it holds the Dockerfile).
+    // Runs on the host every time VS Code connects, from the workspace folder, so it only initializes submodules that are
+    // missing: `git submodule update` on an existing checkout would reset dev/ to the commit recorded here and detach `main`.
+    // Layer caching makes the docker build quick on repeats.
+    "initializeCommand": "for p in $(git submodule status | sed -n 's/^-[0-9a-f]* \\([^ ]*\\).*/\\1/p'); do git submodule update --init --recursive -- \"$p\"; done; docker build -f dev/devcontainer/Dockerfile -t mcdevtools-devcontainer:local dev",
+    "service": "dev",
+    "workspaceFolder": "/workspaces/ParadisuPlugin",
+    "shutdownAction": "stopCompose",
+    "remoteUser": "vscode",
+    // gh and git-over-HTTPS (after `gh auth setup-git`) pick this token up. Export GITHUB_TOKEN on the host (e.g. `export GITHUB_TOKEN=$(gh auth token)`).
+    "remoteEnv": { "GH_TOKEN": "${localEnv:GH_TOKEN}" },
+    "postCreateCommand": "sudo ln -sf /usr/local/bin/mcdev /usr/local/bin/dev && mcdev bootstrap",
+    // The proxy port (25565) is published by compose; backend and JDWP ports stay inside the container.
+    // Codespaces / remote Docker hosts: forward 25565 manually.
+    "otherPortsAttributes": { "onAutoForward": "ignore" },
+    // zellij web client (`mcdev web start`): VS Code forwards it to the host with the default 127.0.0.1 bind
+    "forwardPorts": [8082],
+    "portsAttributes": { "8082": { "label": "zellij web", "onAutoForward": "silent" } },
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "ms-ossdata.vscode-pgsql",
+                // Lombok support needs the pre-release channel of the Java and Gradle extensions
+                "redhat.java@prerelease",
+                "vscjava.vscode-java-test",
+                "vscjava.vscode-java-debug",
+                "vscjava.vscode-gradle@prerelease",
+                "redhat.vscode-xml",
+                "redhat.vscode-yaml",
+                "tamasfe.even-better-toml",
+                "github.vscode-github-actions",
+                "github.vscode-pull-request-github",
+                "misodee.vscode-nbt"
+            ],
+            "settings": {
+                "java.jdt.ls.java.home": "/opt/jbr",
+                "java.import.gradle.java.home": "/opt/jbr",
+                "java.configuration.runtimes": [
+                    { "name": "JavaSE-25", "path": "/opt/jbr", "default": true }
+                ],
+                "java.debug.settings.hotCodeReplace": "auto",
+                "java.autobuild.enabled": true,
+                // Keep Eclipse/Buildship metadata (.project, .classpath, .settings) out of the bind-mounted checkout: the host IDE
+                // writes its own Java paths there, and the container would pick them up (and overwrite them for the host)
+                "java.import.generatesMetadataFilesAtProjectRoot": false,
+                "java.import.exclusions": [
+                    "**/node_modules/**",
+                    "**/.metadata/**",
+                    "**/archetype-resources/**",
+                    "**/META-INF/maven/**",
+                    "**/.mcdevtools/run/**",
+                    "**/.mcdevtools/.cache/**"
+                ],
+                "files.watcherExclude": { "**/.mcdevtools/run/**": true, "**/.mcdevtools/.cache/**": true },
+                "search.exclude": { "**/.mcdevtools/run": true, "**/.mcdevtools/.cache": true }
+            }
+        }
+    }
+}

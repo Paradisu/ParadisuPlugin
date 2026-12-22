@@ -1,0 +1,64 @@
+name: paradisu-dev
+services:
+  dev:
+    # The generic mcdevtools image (dev/devcontainer/Dockerfile); the `dev` alias is created by postCreateCommand
+    image: ghcr.io/paradisu/mcdevtools-devcontainer:${MCDEVTOOLS_DEVCONTAINER_TAG:-latest}
+    command: sleep infinity
+    # Reaps the zombie processes left behind by the servers and their supervisors
+    init: true
+    volumes:
+      - ..:/workspaces/ParadisuPlugin:cached
+      - gradle-cache:/home/vscode/.gradle
+      # Gradle's per-project caches and lock files live in .gradle directories inside the checkout. Keep the
+      # container's own, so it never waits on locks held by a Gradle daemon or IDE running on the host.
+      - gradle-project:/workspaces/ParadisuPlugin/.gradle
+      - gradle-build-logic:/workspaces/ParadisuPlugin/build-logic/.gradle
+      # The same for the included build of the dev tools (the dev/ submodule)
+      - gradle-mcdevtools:/workspaces/ParadisuPlugin/dev/java/.gradle
+      - gradle-mcdevtools-logic:/workspaces/ParadisuPlugin/dev/java/build-logic/.gradle
+    environment:
+      MCDEV_DB_HOST: postgres
+      MCDEV_DB_NAME: paradisu
+      MCDEV_DB_USER: paradisu
+      MCDEV_DB_PASSWORD: paradisu
+      MCDEV_REDIS_HOST: redis
+    ports:
+      # Binds 0.0.0.0 on the host, so the proxy is joinable from the LAN
+      - "${MCDEV_PROXY_PORT:-25565}:25565"
+      # Limbo: players are transferred to it, so clients need to reach it too
+      - "${MCDEV_LIMBO_PORT:-30000}:30000"
+      # zellij web client (`mcdev web start`). Only needed with web.bind = "0.0.0.0" (TLS); with the default 127.0.0.1
+      # bind, reach it through VS Code port forwarding instead.
+      # - "127.0.0.1:${MCDEV_WEB_PORT:-8082}:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+  postgres:
+    image: postgres:17
+    # Use our own pg_hba.conf (trust authentication). Unlike POSTGRES_HOST_AUTH_METHOD this also applies to
+    # data volumes that were initialised earlier.
+    command: ["postgres", "-c", "hba_file=/etc/postgresql/pg_hba.conf"]
+    environment:
+      POSTGRES_DB: paradisu
+      POSTGRES_USER: paradisu
+      POSTGRES_PASSWORD: paradisu
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paradisu -d paradisu"]
+      interval: 5s
+      retries: 20
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--requirepass", "paradisu"]
+volumes:
+  gradle-cache:
+  gradle-project:
+  gradle-build-logic:
+  gradle-mcdevtools:
+  gradle-mcdevtools-logic:
+  pgdata:

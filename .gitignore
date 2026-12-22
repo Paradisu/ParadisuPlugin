@@ -165,7 +165,11 @@ local.properties
 .VSCode
 build.bat
 .env
-.vscode/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/settings.json
+!.vscode/tasks.json
 .idea/
 # Gradle
 .gradle
@@ -174,3 +178,26 @@ build.bat
 build/
 
 pteropub.json
+# Development environment (see dev/, the mcdevtools submodule, and .mcdevtools/)
+.devcontainer/.env
+node_modules/
+.mcdevtools/db/seed/local.sql
+.mcdevtools/profiles/
+.mcdevtools/plugins-local/*.jar
+hs_err_pid*.log
+.pnpm-store/
+.agents/
+
+# mcdevtools:begin
+.mcdevtools/run/
+.mcdevtools/.cache/
+.mcdevtools/captures/
+.mcdevtools/test-results/
+.mcdevtools/db/snapshots/
+.mcdevtools/db/fixtures.local/
+.mcdevtools/templates.local/
+.mcdevtools/layouts.local/
+.mcdevtools/.profile-backup/
+.mcdevtools/plugins-local/
+.mcdevtools/config.local.toml
+# mcdevtools:end

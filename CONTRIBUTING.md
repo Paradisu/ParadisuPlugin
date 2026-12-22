@@ -1,20 +1,41 @@
 # Contributing to ParadisuPlugin
 
-Thanks for helping out! This guide covers how the project is laid out and how to do the most common kinds of changes.
+How the project is laid out and how to do the common kinds of changes. AI coding agents: read [AGENTS.md](AGENTS.md) as well.
 
-- [Project structure](#project-structure)
-- [Compiling](#compiling)
-- [Formatting (Spotless)](#formatting-spotless)
+- [Quick start](#quick-start)
+- [Project overview](#project-overview)
+- [Building and formatting](#building-and-formatting)
+- [Development environment](#development-environment)
 - [Database changes](#database-changes)
 - [Adding commands](#adding-commands)
-- [Sending messages and text](#sending-messages-and-text)
+- [Player-facing text](#player-facing-text)
+- [Configuration files](#configuration-files)
 - [Cross-server messaging](#cross-server-messaging)
 - [Reusable utilities](#reusable-utilities)
 - [Updating dependencies](#updating-dependencies)
+- [Keeping documentation current](#keeping-documentation-current)
+- [Pull requests](#pull-requests)
 
-## Project structure
+## Quick start
 
-The build is a multi-module Gradle project (Kotlin DSL). The root project shades `paper` and `velocity` (and transitively `core` and `database`) into one `ParadisuPlugin.jar`.
+1. Open the repository in VS Code and choose **Reopen in Container** (`dev bootstrap` runs automatically).
+2. `dev start`, then join `localhost:25565`.
+3. Change code, then run `./gradlew spotlessApply build`.
+4. `dev restart <name>` (or hot reload from the debugger), try it in game and read `dev logs <name>`.
+5. Open a pull request ([details](#pull-requests)).
+
+```mermaid
+flowchart LR
+    E["Edit"] --> B["./gradlew spotlessApply build"]
+    B --> R["dev restart &lt;name&gt;"]
+    R --> T["Test in game<br/>dev logs / dev console --send"]
+    T -->|"needs changes"| E
+    T -->|"works"| PR["Pull request"]
+```
+
+## Project overview
+
+A multi-module Gradle project (Kotlin DSL). The root project shades `paper` and `velocity` (and transitively `core` and `database`) into one `build/libs/ParadisuPlugin.jar`. The development tooling is not part of the Gradle project's modules: it is the [mcdevtools](https://github.com/Paradisu/mcdevtools) git submodule in `dev/` (included as a Gradle build for its Java tools) plus Paradisu's own configuration and extension in `.mcdevtools/`. None of it is shaded.
 
 ```mermaid
 graph TD
@@ -31,56 +52,92 @@ graph TD
     core --> database
 ```
 
-| Module | Contents |
-| --- | --- |
-| `database` | Hibernate/JPA entities (`models/`), the `Models` registry, and Liquibase changelogs (`src/main/resources/db/`). No platform code. |
-| `core` | Code shared by both platforms: the `ParadisuPlugin` interface, `DatabaseSession`, config loading (`ConfigManager`, `ConfigEntry`), `TranslationManager` and `Messages`, `HelpManager`, `PackManager`, the `messaging/` base classes, and utilities. Also holds the default language file `messages_en.properties`. |
-| `paper` | `ParadisuPaper`, Paper commands/parsers/listeners, `sync/` (async DB work), `warps/` (`WarpManager`), `messaging/` (`PaperMessagingManager`, heartbeat/cluster state, message classes), `config/configs/` (`paradisu.yml`, `messages.yml` models), `plugin.yml`. |
-| `velocity` | `ParadisuVelocity` (also runs Liquibase), Velocity commands/listeners, teleport utilities, `messaging/` (`VelocityMessagingManager`), config models, `velocity-plugin.json`. |
-| `build-logic` | Included build with convention plugins (`net.paradisu.java-conventions`, `platform-conventions`, `shadow-conventions`): repositories, Java toolchain, Spotless, `processResources` templating. |
+| Module | Contents | Depends on |
+| --- | --- | --- |
+| `database` | Hibernate/JPA entities (`models/`), the `Models` registry, Liquibase changelogs (`src/main/resources/db/`). No platform code | none |
+| `core` | `ParadisuPlugin` interface, `DatabaseSession`, config loading (`ConfigManager`, `ConfigEntry`), `TranslationManager` and `Messages`, `HelpManager`, `PackManager`, `messaging/` base classes, `utils/` (`Constants`, `FileUtils`, `ParadisuLogger`, [reusable helpers](#reusable-utilities)). Holds the default language file `messages_en.properties` | `database` |
+| `paper` | `ParadisuPaper`; commands, `commands/parser/` (e.g. `ClusterPlayerParser`), listeners; `sync/` (async DB jobs: `PlayerJoinSync`, `PlayerQuitSync`, `WarpSync`); `warps/WarpManager`; `messaging/` (`PaperMessagingManager`, heartbeat, `ClusterPlayer`/`ServerState`, message classes); `util/SafeItemSerializer`; `config/configs/`; `plugin.yml` | `core` |
+| `velocity` | `ParadisuVelocity` (also runs Liquibase); commands and listeners (`LimboListener`, `PackListener`, `ConnectionListener`); teleport utilities (`TeleportHistory`, `TeleportQueue`, `TeleportRequestHeader`); `messaging/` (`VelocityMessagingManager`); config models; `velocity-plugin.json` | `core` |
+| `dev/` (submodule) | [mcdevtools](https://github.com/Paradisu/mcdevtools): the `dev` CLI, the packet capture plugin and the Liquibase runner (`dev/java`, an included build `mcdevtools`), the dev container image. Change it in that repository; `dev update` moves the pinned version | - |
+| `.mcdevtools/` | Paradisu's dev setup: `config.toml` (network), templates, DB seeds and fixtures, layouts, profiles, and `extensions/paradisu` (TypeScript: template variables, `vparadisu reload` on share changes, the commands that read the Paradisu schema) | - |
+| `build-logic` | Included build with the `net.paradisu.java-conventions` plugin: repositories, Java toolchain, Spotless, `processResources` templating | - |
 
-Dependencies are declared per module in each `build.gradle.kts` using the version catalog [gradle/libs.versions.toml](gradle/libs.versions.toml). `core` uses `compileOnly` for most libraries; the platform modules decide what is bundled.
+Dependencies are declared per module in `build.gradle.kts` using the version catalog [gradle/libs.versions.toml](gradle/libs.versions.toml). `core` uses `compileOnly` for most libraries; the platform modules decide what is bundled.
 
-### Runtime layout
+At runtime the proxy owns schema migrations; Paper servers only read and write.
 
 ```mermaid
 graph LR
     P["Player"] --> V["Velocity proxy<br/>(ParadisuVelocity)"]
-    V <-->|ConnectorPlugin bridge + Paradisu messages| S["Paper server(s)<br/>(ParadisuPaper)"]
-    V -->|Hibernate + Liquibase migrations| DB[("PostgreSQL")]
-    S -->|Hibernate| DB
+    V <-->|"ConnectorPlugin bridge + Paradisu messages (Redis)"| S["Paper server(s)<br/>(ParadisuPaper)"]
+    V -->|"maintenance transfer"| L["Limbo"]
+    V -->|"Hibernate + Liquibase migrations"| DB[("PostgreSQL")]
+    S -->|"Hibernate"| DB
 ```
 
-The proxy owns schema migrations; Paper servers only read and write.
+## Building and formatting
 
-## Compiling
-
-Requirements: **JDK 25** (the Gradle toolchain also resolves it automatically through the foojay plugin) and Git. A [devcontainer](.devcontainer/devcontainer.json) with Java 25 is provided.
+Requirements: **JDK 25** (the Gradle toolchain resolves it through foojay) and Git. The devcontainer has both.
 
 ```bash
-./gradlew build           # compile, spotlessCheck, and build build/libs/ParadisuPlugin.jar
-./gradlew shadowJar       # just build the jar
-./gradlew :velocity:compileJava   # compile a single module
+./gradlew spotlessApply          # format; run before committing
+./gradlew build                  # compile, spotlessCheck, build/libs/ParadisuPlugin.jar
+./gradlew shadowJar              # just the jar
+./gradlew :velocity:compileJava  # compile one module
 ```
 
-Notes:
-- The final jar is `build/libs/ParadisuPlugin.jar`. Per-module jars are in each module's `build/libs/`.
-- Lombok is used throughout (annotation processing is already configured).
-- `plugin.yml`, `velocity-plugin.json` and `*.properties` are passed through Gradle `expand(...)`, so `${version}`, `${name}`, etc. are substituted at build time. A literal `$` in a `.properties` file must be escaped as `\$`.
-- Version, id, authors and URL come from [gradle.properties](gradle.properties).
+- There are no unit tests: verify by compiling, by running the change in the [dev network](#development-environment), and with a [bot or integration test](#integration-tests) for anything a player does.
+- Per-module jars in `<module>/build/libs/` are plain, unshaded jars. Lombok is configured already.
+- `plugin.yml`, `velocity-plugin.json` and `*.properties` go through Gradle `expand(...)`: `${version}`, `${name}` are substituted; write a literal `$` as `\$`. Version, id, authors and URL come from [gradle.properties](gradle.properties).
+- `gradle.properties` enables parallel execution, the build cache and the configuration cache. Keep build scripts compatible: read values with `providers.gradleProperty(...)` / `providers.environmentVariable(...)`, never capture `project` or script functions in task actions, and apply Shadow only in the root project.
+- Formatting is enforced by [Spotless](https://github.com/diffplug/spotless): Palantir Java Format (pinned in `net.paradisu.java-conventions`), import ordering, unused import removal and the AGPL header from `build-logic/src/main/resources/licenseHeaderFile`. New Java files only need the `package` line.
+- CI (`.github/workflows`): `build.yml` builds every push and creates a release (master also deploys); on pull requests `pull-request.yml` commits the result of `spotlessApply` to your branch and then builds.
 
-CI (`.github/workflows`) builds on every push. Pull requests run `spotlessApply` and push a formatting commit, then run `./gradlew build`.
+## Development environment
 
-## Formatting (Spotless)
+The devcontainer runs a complete network of your working copy: Velocity proxy, Limbo, Paper (Purpur) backends `lobby` and `creative`, PostgreSQL 17 with seed data, and Redis. The `dev` command (the mcdevtools CLI, also `mcdev`) controls it; `dev help` lists everything, and commands prompt on a terminal unless you pass arguments or `--no-input`.
 
-Formatting is enforced with [Spotless](https://github.com/diffplug/spotless): Palantir Java Format (with Javadoc formatting), import ordering, unused import removal, and the AGPL license header (from `build-logic/src/main/resources/licenseHeaderFile`) on every Java file.
+| Task | Command |
+| --- | --- |
+| Start / stop / status | `dev start`, `dev stop`, `dev status` |
+| Rebuild and restart one server | `dev restart lobby` (resources such as `messages_en.properties` need this; code can hot reload from the debugger) |
+| Read logs | `dev logs lobby` (`--console` for raw console output) |
+| Run a console command | `dev console lobby --send "plugins"`; `dev console lobby` to attach |
+| Debug | VS Code **Debug network** (proxy + lobby) or **Debug all** (+ creative) |
+| Reset the database | `dev db reset` (`--through 00N` to stop at a changelog) |
+| Test a migration | `dev db reset --through <previous>`, then `dev start` |
+| Inspect data | `dev db psql`, `dev mc inventory <player>` |
+| Record packets | `dev capture start`, `dev capture stop`, `dev capture show` |
+| Play as a bot | `dev bot start alice --to lobby --via direct`, `dev bot do alice cmd hat`, `dev bot stop --all` |
+| Run the integration tests | `dev test run` (then `dev test results`) |
+| Check a Minecraft update | `dev test doctor` |
 
-```bash
-./gradlew spotlessApply   # fix formatting
-./gradlew spotlessCheck   # verify (also runs as part of ./gradlew build)
+Full reference, in the submodule: [development environment](dev/docs/environment.md) (all commands, configuration, debugging, troubleshooting) · [sharing the network and setups](dev/docs/sharing.md) · [packet capture](dev/docs/capture.md) · [extensions](dev/docs/extensions.md) · [working on the tool](dev/docs/tool.md). Paradisu-specific parts (instances, seeds, fixtures, the extension) are described in [.mcdevtools/README.md](.mcdevtools/README.md). After cloning, run `git submodule update --init` (the devcontainer does it for a submodule that is missing, and leaves an existing checkout alone, so a reload never undoes work in `dev/`). After committing in `dev/`, commit the new pointer here (`git add dev`), otherwise a later `git submodule update` returns `dev/` to the older recorded commit.
+
+### Integration tests
+
+The `integration-tests` module holds JUnit tests that play against the running dev network with **bots**: headless players that join, chat, run commands, open and click menus and walk (no rendering). They are not part of `./gradlew build`; `dev test run` starts the network if needed, runs them and writes `.mcdevtools/test-results/<run>/summary.json` with, for every failure, the console and log excerpts, the bot's chat and packets, and a packet capture exported as a Flashback replay.
+
+```java
+@McDevTest
+class CommandTest {
+    @Test
+    void hatReplacesTheHelmetAndSaysSo(Network network, Bots bots) throws IOException {
+        Bot bot = bots.join(BotOptions.named("itCmd").target("lobby").via(Via.DIRECT));
+        McAssertions.assertConsole(network.instance("lobby"), "lp user itCmd permission set paradisu.hat true", "paradisu.hat");
+        McAssertions.assertChat(bot, Pattern.quote(english("paradisu.command.output.hat")), () -> bot.command("hat"));
+    }
+}
 ```
 
-Run `spotlessApply` before committing. `build` fails on unformatted code. New Java files only need the `package` line; Spotless adds the header.
+- Read expected text from `core/src/main/resources/messages_en.properties`, not a copy, so the test follows edits to the message.
+- A server log line with `ERROR` or an exception fails the test that was running; excuse known noise with `@AllowLog` (or `log_ignore_patterns` in `.mcdevtools/config.toml`).
+- Bots are real players and the plugin keeps their data by name (inventory sync, LuckPerms): use a fresh name per run when a test counts items, and clean up console state in `@AfterEach`.
+- Bots reach a backend directly (`Via.DIRECT`): they forge the proxy's player forwarding, so the online-mode proxy does not need accounts. To test the proxy itself, sign in with `dev bot login`.
+- For what a person must judge, mark a test `@ManualReview("...")` (its replay is kept; record the verdict with `dev test review`) or write a suite in `.mcdevtools/tests/manual/` and run `dev manual run <suite> --player <name>`.
+- Run one class with `dev test run --tests '*CommandTest*'`; read results with `dev test results`.
+
+Full reference: [dev/docs/testing.md](dev/docs/testing.md).
 
 ## Database changes
 
@@ -91,11 +148,11 @@ flowchart LR
     A["1. Add/edit entity<br/>database/.../models"] --> B["2. Register in Models.models()"]
     B --> C["3. Add Liquibase changeSet<br/>db/changelog/00N.xml"]
     C --> D["4. Include in db/migrations.xml"]
-    D --> E["5. Start the proxy:<br/>Liquibase migrates on startup"]
+    D --> E["5. Test: dev db reset --through &lt;previous&gt;,<br/>then dev start (proxy migrates)"]
     E --> F["6. Use the model from<br/>paper/velocity code"]
 ```
 
-### 1. Liquibase schemas
+### Liquibase schemas
 
 Files live in `database/src/main/resources/db/`:
 
@@ -104,10 +161,11 @@ Files live in `database/src/main/resources/db/`:
 
 Rules:
 - **Never edit a changeSet that has been merged or released.** Liquibase checksums them; changing one breaks existing databases. Add a new changeSet instead.
-- For a new change, create the next file (e.g. `004.xml`) and add `<include file="db/changelog/002.xml" />` after the existing include in `migrations.xml`. Continue the numeric changeSet `id`s and use `author="paradisu"`, as in `001.xml`.
-- Prefer Liquibase change types (`createTable`, `addColumn`, `createIndex`, ...) over raw SQL so it stays portable. Provide a sensible `defaultValue`/`nullable` when adding columns to tables that already hold data.
+- For a new change, create the next file (currently `004.xml`) and add `<include file="db/changelog/004.xml" />` after the existing includes in `migrations.xml`. Continue the numeric changeSet `id`s (the highest is 7, so the next is 8) and use `author="paradisu"`.
+- Prefer Liquibase change types (`createTable`, `addColumn`, `createIndex`, ...) over raw SQL. Give new columns on tables that hold data a sensible `defaultValue`/`nullable`.
 - Table names are upper snake case (`PLAYERS`, `PLAYER_SERVER_SESSIONS`); column names are lower snake case. Foreign keys are named `fk_<table>_<ref>` and join columns `id_<entity>`.
 - Migrations run only when the **proxy** starts (`ParadisuVelocity`), before players can connect. Deploy the proxy before Paper servers that depend on the new schema.
+- A changelog that changes data shape also needs `.mcdevtools/db/seed/<NNN>.sql` for its new columns or tables, written against the schema as of that changelog ([details](dev/docs/environment.md#database-and-migration-testing)).
 
 Example:
 
@@ -121,7 +179,7 @@ Example:
 </databaseChangeLog>
 ```
 
-### 2. Database module (Hibernate models)
+### Hibernate models
 
 Entities live in `database/src/main/java/net/paradisu/database/models/` (grouped by area, e.g. `playerdata/`). Follow the existing models:
 
@@ -149,7 +207,7 @@ public class WarpModel {
 - **Register every new entity** in [Models.java](database/src/main/java/net/paradisu/database/Models.java); `DatabaseSession` only maps classes listed there.
 - This module must stay platform-independent: no Paper, Velocity or `core` imports.
 
-### 3. Querying, persistence and best practices
+### Querying and threading
 
 Get the factory from the plugin (`paradisu.databaseSession().factory()`) and create a short-lived `EntityManager` per unit of work. See [PlayerJoinSync](paper/src/main/java/net/paradisu/paper/sync/PlayerJoinSync.java) and [PlayerQuitSync](paper/src/main/java/net/paradisu/paper/sync/PlayerQuitSync.java) for working examples.
 
@@ -206,12 +264,12 @@ Steps:
    ```
 
    Add arguments with `.required(...)` / `.optional(...)` and a parser (e.g. `PlayerParser.playerParser()` on Velocity), and give each a `Description` from the config's `helpArgs`. See [BackCommand](velocity/src/main/java/net/paradisu/velocity/commands/command/BackCommand.java) for a full example, including aliases and optional arguments.
-3. **Write the handler** `private void xCommand(CommandContext<S> context)`. Read arguments with `context.get("name")` / `context.getOrDefault(...)`. Keep it non-blocking (see [best practices](#3-querying-persistence-and-best-practices)).
+3. **Write the handler** `private void xCommand(CommandContext<S> context)`. Read arguments with `context.get("name")` / `context.getOrDefault(...)`. Keep it non-blocking (see [threading rules](#querying-and-threading)).
 4. **Register it** by adding `new XCommand(paradisu)` to `PaperCommandRegistrar.registerCommands` or `VelocityCommandRegistrar.registerCommands`. Commands not listed there are never registered.
-5. **Add messages** (help text, argument help, output) as described in [Sending messages and text](#sending-messages-and-text).
+5. **Add messages** (help text, argument help, output) as described in [Player-facing text](#player-facing-text).
 6. For subcommands (e.g. `/paradisu reload`), see `ParadisuCommand` / `VParadisuCommand`.
 
-## Sending messages and text
+## Player-facing text
 
 Player-facing text is never hard-coded. It flows from a language file, through a configurable message template, to an [Adventure](https://docs.advntr.dev/) `Component`.
 
@@ -242,7 +300,7 @@ flowchart LR
 - Wrap user-facing replies with `Messages.prefixed(component)` to prepend the standard Paradisu prefix.
 - `<lang:key>` in a MiniMessage string is resolved by Adventure's `GlobalTranslator`, which `TranslationManager` populates, using the viewer's locale.
 
-### Properly adding language strings
+### Language strings
 
 Keys live in [messages_en.properties](core/src/main/resources/messages_en.properties) (the default/fallback locale). Follow the naming scheme:
 
@@ -258,7 +316,7 @@ Rules:
 - Values use `java.text.MessageFormat`: placeholders are `{0}`, `{1}`, and **a literal apostrophe must be doubled** (`player''s`). Do not use MiniMessage in the properties file for per-call values; keep it as plain text with `{n}` arguments, and pass arguments from the template, where MiniMessage placeholders can be nested (e.g. `<lang:paradisu.command.output.back.0:'<gold><player>'>`, with `<player>` supplied via `Placeholder.component("player", ...)` in code).
 - Keep each command's keys grouped together, help keys first, then output keys, matching the existing order.
 - `${...}` is substituted by Gradle at build time (e.g. `${version}`); escape a literal `$` as `\$`.
-- Server owners can override or add translations by dropping `<locale>.properties` files (e.g. `en_US.properties`) into the plugin's `translations/` folder. Custom files load before the bundled ones. To ship a new bundled locale, add `messages_<locale>.properties` and list the locale in `TranslationManager.BUNDLED_LOCALES`.
+- Server owners can override or add translations by dropping `<locale>.properties` files (e.g. `en_US.properties`) into the plugin's `translations/` folder. Custom files load before the bundled ones. `messages_en.properties` is always loaded as the default. To ship another bundled locale, add `messages_<locale>.properties` and list the locale in `TranslationManager.BUNDLED_LOCALES` (currently empty).
 - Do not remove or rename existing keys without updating every reference in `MessagesConfig` classes.
 
 ### Message configuration
@@ -281,7 +339,10 @@ Then add the nested class as a field of `Commands` (`private Hat hat = new Hat()
 - Kebab-case `@Setting` names; use `@Comment` to document non-obvious options.
 - `help-msg` is the command description, `help-args` lists argument descriptions in order, `output` is a list of message variants indexed in code (`output().get(0)`) in the same order as the `...output.<command>.<n>` keys.
 - Because the config exposes these strings, handlers should read them from `paradisu.messagesConfig()` rather than from the translator directly.
-- Config files are registered in `PaperConfigManager` / `VelocityConfigManager` (`paradisu.yml`, `messages.yml`). To add a new config file, create the `@ConfigSerializable` class and register a `ConfigEntry` there. Configs are reloaded by `/paradisu reload` and `/vparadisu reload`.
+
+## Configuration files
+
+Config files (`paradisu.yml`, `messages.yml`) are Configurate `@ConfigSerializable` classes under `paper/.../config/configs/` and `velocity/.../config/configs/`, registered as `ConfigEntry`s in `PaperConfigManager` / `VelocityConfigManager`. To add a new config file, create the class and register a `ConfigEntry` there. Use kebab-case `@Setting` names and `@Comment` for non-obvious options. Configs are reloaded by `/paradisu reload` and `/vparadisu reload`; new settings with defaults appear in existing files after a reload or restart. In the dev network, the starting configs come from `.mcdevtools/templates` ([details](dev/docs/environment.md#templates)).
 
 ## Cross-server messaging
 
@@ -397,14 +458,14 @@ flowchart TD
     C --> D["./gradlew build"]
     D --> E{"Compile errors?"}
     E -- yes --> F["Fix API changes"] --> D
-    E -- no --> G["Test on a dev Paper + Velocity setup"]
+    E -- no --> G["dev setup --refresh, dev start,<br/>dev capture protocol --refresh, dev capture doctor"]
 ```
 
 1. Update `paper-api` (e.g. `26.3.build.157-beta`). The Paper `api-version` in `plugin.yml` is derived from it automatically by `parseApiVersion`, which keeps the leading `major.minor[.patch]`.
 2. Update `velocity-api`. Velocity is on snapshot builds; use the latest `-SNAPSHOT` timestamped version that matches the proxy you run.
 3. Check that `cloud-paper`/`cloud-velocity`, `connectorplugin` and `luckperms-api` support the new version (see release notes) and bump them if needed.
 4. If the new Minecraft version needs a newer JDK, update the toolchain in `build-logic/.../net.paradisu.java-conventions.gradle.kts`, `build-logic/build.gradle.kts`, the CI workflows (`java-version`) and the devcontainer.
-5. Run `./gradlew build` and fix API breakages, then test on real servers.
+5. Run `./gradlew build` and fix API breakages. Then `dev setup --refresh` and `dev start` (the dev network follows `paper-api` and `velocity-api` through `[versions.auto]` in `.mcdevtools/config.toml`). Bump `limbo` and `mcprotocollib` in `dev/java/gradle/libs.versions.toml` (in the mcdevtools repository) when they publish a matching build, then `dev capture protocol --refresh` for the packet tables, `dev capture doctor` for packet capture and `dev test doctor` for the bots (bump `mcprotocollib` in `dev/java/gradle/libs.versions.toml` first: the bots speak the protocol of that build; run `dev test run` afterwards as the regression check). If Paper bumped the `_version` of `paper-global.yml`, update `paper-global.yml` in mcdevtools (`dev/packages/cli/templates/paper-common/config/`). The JetBrains Runtime, Node and pnpm pins are `ARG`s at the top of `dev/devcontainer/Dockerfile` in mcdevtools (keep `PNPM_VERSION` equal to `packageManager` in `dev/package.json`).
 
 ### How to check for the latest version of a dependency
 
@@ -414,11 +475,12 @@ flowchart TD
 | `paper-api` | `https://repo.papermc.io/service/rest/repository/browse/maven-public/io/papermc/paper/paper-api/`, or the [PaperMC downloads](https://papermc.io/downloads/paper) |
 | `velocity-api` | `https://repo.papermc.io/service/rest/repository/browse/maven-public/com/velocitypowered/velocity-api/` (snapshots), or the [Velocity downloads](https://papermc.io/downloads/velocity) |
 | `connectorplugin-*` | `https://repo.minebench.de/` (`de/themoep/connectorplugin/`); see also the [ConnectorPlugin repo](https://github.com/Phoenix616/ConnectorPlugin) |
+| `limbo` | `https://repo.loohpjames.com/repository/com/loohp/Limbo/` has no `maven-metadata.xml`; read `<version>` in the [Limbo `pom.xml`](https://github.com/LOOHP/Limbo/blob/master/pom.xml) and check the `.pom` exists under that version. Only the Limbo capture plugin in mcdevtools (`dev/java`) uses it; its catalog is `dev/java/gradle/libs.versions.toml`. |
 | `fastutil-object-object-maps` | OpenCollab repo, `https://repo.opencollab.dev/main/` (`com/nukkitx/fastutil/`) |
 | Gradle plugins (shadow, blossom, indra, lombok, spotless) | [Gradle Plugin Portal](https://plugins.gradle.org/) or Maven Central; the `[plugins]` entries use the plugin id |
 | `luckperms-api` | [LuckPerms releases](https://github.com/LuckPerms/LuckPerms/releases) / Maven Central `net.luckperms:api` |
 
-Repositories used by the build are declared in `net.paradisu.java-conventions.gradle.kts` (Maven Central, PaperMC, OpenCollab, Minebench). Fetch metadata directly, for example:
+Repositories used by the build are declared in `net.paradisu.java-conventions.gradle.kts`, each non-Central one limited to its groups with `includeGroup` (add the group there when a new dependency comes from one of them) (PaperMC, OpenCollab, Minebench and LoohpJames' repository for Limbo). Fetch metadata directly, for example:
 
 ```bash
 curl -s https://repo.maven.apache.org/maven2/org/hibernate/orm/hibernate-core/maven-metadata.xml | grep -E "<(latest|release)>"
@@ -431,7 +493,22 @@ Guidelines:
 - Prefer stable releases over betas, except where the project already tracks a snapshot/beta (Paper, Velocity, ConnectorPlugin).
 - After updating, run `./gradlew build` and test on a Velocity + Paper setup before opening a pull request.
 
+## Keeping documentation current
+
+Documentation is part of the change; update it in the same pull request.
+
+| You changed | Update |
+| --- | --- |
+| A command, permission, config key or user-visible feature | [README.md](README.md) (features, permissions, configuration) |
+| A pattern others will repeat (a new kind of message, config, utility) | The matching guide in this file |
+| A convention or rule | This file **and** [AGENTS.md](AGENTS.md); they must agree |
+| A `dev` command, flag or config key | In the mcdevtools repository: its `summary`/`options` and the page under `docs/`; then move the submodule here (`dev update`). Paradisu's own config and extension: [.mcdevtools/README.md](.mcdevtools/README.md), and the cheat sheet above if it is common |
+| A module or major class | The module table above |
+
+Also: Javadoc on public methods, and keep examples in these docs compiling in spirit (names, paths and ids match the code).
+
 ## Pull requests
 
 - Branch from `master`, keep changes focused, and run `./gradlew spotlessApply build` before pushing.
-- Describe what changed and how you tested it. Report security-sensitive issues privately to the developers rather than via public issues.
+- Describe what changed and how you tested it (which `dev` commands, what you checked). Say what you could not test.
+- Report security-sensitive issues privately to the developers rather than via public issues.
