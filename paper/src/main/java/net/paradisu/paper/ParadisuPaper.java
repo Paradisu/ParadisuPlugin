@@ -22,6 +22,8 @@ import io.papermc.paper.command.brigadier.CommandSourceStack;
 import net.paradisu.core.ParadisuPlugin;
 import net.paradisu.core.database.DatabaseSession;
 import net.paradisu.core.locale.TranslationManager;
+import net.paradisu.paper.animation.AnimationService;
+import net.paradisu.paper.animation.backend.bettermodel.BetterModelBackend;
 import net.paradisu.paper.commands.PaperCommandRegistrar;
 import net.paradisu.paper.config.PaperConfigManager;
 import net.paradisu.paper.config.configs.MessagesConfig;
@@ -52,6 +54,8 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
     private SafeItemSerializer safeItemSerializer;
     private WarpManager warpManager;
     private PaperMessagingManager messagingManager;
+    /** Null if animations are disabled or BetterModel is missing. */
+    private AnimationService animationService;
 
     @Override
     public void onLoad() {
@@ -86,6 +90,15 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
 
             this.warpManager = new WarpManager(this);
             this.warpManager.syncWarps();
+
+            if (this.paradisuConfig().animations().enabled()) {
+                if (Bukkit.getPluginManager().isPluginEnabled("BetterModel")) {
+                    this.animationService = new AnimationService(this, new BetterModelBackend());
+                    this.animationService.start();
+                } else {
+                    this.logger.info("BetterModel is not enabled, so animations are disabled");
+                }
+            }
 
             this.commandManager = PaperCommandManager.builder()
                     .executionCoordinator(ExecutionCoordinator.simpleCoordinator())
@@ -214,6 +227,15 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
         return messagingManager;
     }
 
+    /**
+     * Returns the AnimationService for this plugin.
+     *
+     * @return the AnimationService, or null if animations are unavailable
+     */
+    public AnimationService animationService() {
+        return animationService;
+    }
+
     /** Reloads the plugin. */
     @Override
     public void reload() {
@@ -221,12 +243,18 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
         this.translationManager.reload();
         this.warpManager.syncWarps();
         this.warpManager.reloadRateLimiter();
+        if (this.animationService != null) {
+            this.animationService.reload();
+        }
         logger().info("Reloaded Paradisu Paper plugin");
     }
 
     /** Disables the plugin. */
     @Override
     public void onDisable() {
+        if (this.animationService != null) {
+            this.animationService.close();
+        }
         if (this.messagingManager != null) {
             this.messagingManager.broadcastHeartbeat(true);
             this.messagingManager.unregisterAll();

@@ -1,0 +1,66 @@
+# BetterModel only renders the models ParadisuPlugin hands it: it loads no models and builds no resource pack of its
+# own (ours comes from tools/animation-format). This is its default config, which it needs in full, with these changed:
+# module.model, module.player-animation, pack.use-obfuscation, pack.rotation-mode (the only one the exporter writes),
+# pack-type, metrics and version-check.
+config-version: 2
+
+debug:
+  hitbox: false
+  exception: false
+  pack: false
+  tracker: false
+
+indicator:
+  progress_bar: true
+
+module:
+  model: false
+  player-animation: false
+  player-armor: true
+
+pack:
+  use-obfuscation: false
+  rotation-mode: FREE
+  display-context:
+    fixed: true
+    head: false
+    gui: false
+    ground: false
+    firstperson_lefthand: false
+    firstperson_righthand: false
+    thirdperson_lefthand: false
+    thirdperson_righthand: false
+    on_shelf: false
+
+metrics: false
+
+sight-trace: true
+
+merge-with-external-resources: true
+
+item: leather_horse_armor
+
+max-sight: -1
+min-sight: 5
+
+namespace: "bettermodel"
+
+pack-type: none
+
+build-folder-location: BetterModel/build
+
+follow-mob-invisibility: true
+
+use-purpur-afk: true
+
+version-check: false
+
+default-mount-controller: walk
+
+lerp-frame-time: 3
+
+cancel-player-model-inventory: false
+
+player-hide-delay: 3
+
+enable-strict-loading: false

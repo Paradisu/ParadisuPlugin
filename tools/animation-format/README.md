@@ -1,6 +1,6 @@
 # Animation model format
 
-Turns Blockbench models (`.bbmodel`) into resource pack assets and the model bundle the Paper plugin will load. The
+Turns Blockbench models (`.bbmodel`) into resource pack assets and the model bundle the Paper plugin loads. The
 library (`src/index.ts`) uses no Node or Blockbench APIs, so the Blockbench plugin and the CLI produce the same bytes.
 
 ```bash

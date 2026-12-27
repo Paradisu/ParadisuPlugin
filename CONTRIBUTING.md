@@ -55,8 +55,8 @@ graph TD
 | Module | Contents | Depends on |
 | --- | --- | --- |
 | `database` | Hibernate/JPA entities (`models/`), the `Models` registry, Liquibase changelogs (`src/main/resources/db/`). No platform code | none |
-| `core` | `ParadisuPlugin` interface, `DatabaseSession`, config loading (`ConfigManager`, `ConfigEntry`), `TranslationManager` and `Messages`, `HelpManager`, `PackManager`, `messaging/` base classes, `utils/` (`Constants`, `FileUtils`, `ParadisuLogger`, [reusable helpers](#reusable-utilities)). Holds the default language file `messages_en.properties` | `database` |
-| `paper` | `ParadisuPaper`; commands, `commands/parser/` (e.g. `ClusterPlayerParser`), listeners; `sync/` (async DB jobs: `PlayerJoinSync`, `PlayerQuitSync`, `WarpSync`); `warps/WarpManager`; `messaging/` (`PaperMessagingManager`, heartbeat, `ClusterPlayer`/`ServerState`, message classes); `util/SafeItemSerializer`; `config/configs/`; `plugin.yml` | `core` |
+| `core` | `ParadisuPlugin` interface, `DatabaseSession`, config loading (`ConfigManager`, `ConfigEntry`), `TranslationManager` and `Messages`, `HelpManager`, `PackManager`, `animation/` (model bundle and visibility), `messaging/` base classes, `utils/` (`Constants`, `FileUtils`, `ParadisuLogger`, [reusable helpers](#reusable-utilities)). Holds the default language file `messages_en.properties` | `database` |
+| `paper` | `ParadisuPaper`; commands, `commands/parser/` (e.g. `ClusterPlayerParser`), listeners; `sync/` (async DB jobs: `PlayerJoinSync`, `PlayerQuitSync`, `WarpSync`); `warps/WarpManager`; `animation/` ([animated models](#animated-models)); `messaging/` (`PaperMessagingManager`, heartbeat, `ClusterPlayer`/`ServerState`, message classes); `util/SafeItemSerializer`; `config/configs/`; `plugin.yml` | `core` |
 | `velocity` | `ParadisuVelocity` (also runs Liquibase); commands and listeners (`LimboListener`, `PackListener`, `ConnectionListener`); teleport utilities (`TeleportHistory`, `TeleportQueue`, `TeleportRequestHeader`); `messaging/` (`VelocityMessagingManager`); config models; `velocity-plugin.json` | `core` |
 | `dev/` (submodule) | [mcdevtools](https://github.com/Paradisu/mcdevtools): the `dev` CLI, the packet capture plugin and the Liquibase runner (`dev/java`, an included build `mcdevtools`), the dev container image. Change it in that repository; `dev update` moves the pinned version | - |
 | `.mcdevtools/` | Paradisu's dev setup: `config.toml` (network), templates, DB seeds and fixtures, layouts, profiles, and `extensions/paradisu` (TypeScript: template variables, `vparadisu reload` on share changes, the commands that read the Paradisu schema) | - |
@@ -87,7 +87,7 @@ Requirements: **JDK 25** (the Gradle toolchain resolves it through foojay) and G
 ./gradlew :velocity:compileJava  # compile one module
 ```
 
-- There are no unit tests: verify by compiling, by running the change in the [dev network](#development-environment), and with a [bot or integration test](#integration-tests) for anything a player does.
+- Only pure logic has unit tests (JUnit in `core/src/test`, run by `./gradlew build`; `tools/*` has its own). Verify behaviour by compiling, by running the change in the [dev network](#development-environment), and with a [bot or integration test](#integration-tests) for anything a player does.
 - Per-module jars in `<module>/build/libs/` are plain, unshaded jars. Lombok is configured already.
 - `plugin.yml`, `velocity-plugin.json` and `*.properties` go through Gradle `expand(...)`: `${version}`, `${name}` are substituted; write a literal `$` as `\$`. Version, id, authors and URL come from [gradle.properties](gradle.properties).
 - `gradle.properties` enables parallel execution, the build cache and the configuration cache. Keep build scripts compatible: read values with `providers.gradleProperty(...)` / `providers.environmentVariable(...)`, never capture `project` or script functions in task actions, and apply Shadow only in the root project.
@@ -430,6 +430,19 @@ public class FooMessage extends RegisteredMessage<BukkitConnectorPlugin, Player>
 - **Choose the target deliberately.** `*_QUEUE` targets are held by the plugin message messenger until a player is on the server, so use them only for messages that are still valid late (like `SYNC_WARPS`). Use `*_WITH_PLAYERS` for periodic or time-sensitive state (like heartbeats). `OTHERS_*` skips the sending server, so apply the change locally yourself.
 - **Payload changes are protocol changes.** Every server must run the same plugin version, since there is no versioning inside payloads. To change a payload incompatibly, add a new action rather than changing the old one.
 - Cluster state comes from heartbeats, so it lags by up to 5 s and only covers servers that sent one in the last 15 s. With the plugin message messenger, empty servers cannot send, so they do not appear. Code that uses `clusterState()` must handle a server or player being missing.
+
+## Animated models
+
+| Piece | Where | Role |
+| --- | --- | --- |
+| `AnimationBundle`, `BundleLoader` | `core/.../animation/` | Read the [exporter's](tools/animation-format/README.md) bundle from a URL or file |
+| `ViewTracker`, `SpatialGrid` | `core/.../animation/` | Decide who sees which placement |
+| `AnimationService` | `paper/.../animation/` | Owns the placements. The main thread only snapshots player positions, every 4 ticks |
+| `ModelCatalog` | `paper/.../animation/` | Compiled models, swapped atomically on reload |
+| `ModelBackend`, `ModelHandle` | `paper/.../animation/api/` | What renders a model |
+| `BetterModelBackend` | `paper/.../animation/backend/bettermodel/` | The only code that may import `kr.toxicity.*` |
+
+Placement state belongs to the `Paradisu-Animation` thread: change it by handing work to that thread, never with locks. BetterModel is `compileOnly` and pinned to the version the dev network installs; its models are built one at a time, so never call BetterModel's reload.
 
 ## Reusable utilities
 

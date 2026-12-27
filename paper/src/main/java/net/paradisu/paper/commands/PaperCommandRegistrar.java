@@ -31,5 +31,8 @@ public class PaperCommandRegistrar {
     public static void registerCommands(ParadisuPaper paradisu) {
         Stream.of(new ParadisuCommand(paradisu), new HatCommand(paradisu), new WarpCommand(paradisu))
                 .forEach(AbstractPaperCommand::register);
+        if (paradisu.animationService() != null) {
+            new AnimationCommand(paradisu, paradisu.animationService()).register();
+        }
     }
 }

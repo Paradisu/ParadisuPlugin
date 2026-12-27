@@ -20,9 +20,17 @@ dependencies {
     compileOnly(libs.bundles.fastutil)
     compileOnly(libs.bundles.liquibase)
     compileOnly(libs.configurate.yaml)
+    compileOnly(libs.gson)
     compileOnly(libs.connectorplugin.core)
     compileOnly(libs.guava)
     compileOnly(libs.log4j.slf4j.impl)
+    testImplementation(libs.gson)
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
+}
+
+tasks.test {
+    useJUnitPlatform()
 }
 
 abstract class CommitMessageValueSource : RepositoryValueSource.Parameterless<String>() {

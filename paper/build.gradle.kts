@@ -10,6 +10,8 @@ dependencies {
     implementation(libs.configurate.yaml)
     compileOnly(libs.bundles.adventure.paper)
     compileOnly(libs.paper.api)
+    // Provided by the BetterModel plugin at runtime, so it is never shaded
+    compileOnly(libs.bettermodel.bukkit.api)
     compileOnly(libs.connectorplugin.bukkit)
     compileOnly(libs.luckperms.api)
 }

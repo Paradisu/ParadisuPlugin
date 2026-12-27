@@ -5,3 +5,4 @@ authors: [${authors}]
 main: net.paradisu.paper.ParadisuPaper
 api-version: '${paperApiVersion}'
 depend: [ConnectorPlugin]
+softdepend: [BetterModel, Train_Carts]

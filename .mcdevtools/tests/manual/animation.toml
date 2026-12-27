@@ -1,0 +1,20 @@
+# Manual tests: `dev manual run animation --player <name>` (see dev/docs/testing.md#manual-tests).
+#
+# Before running: build a bundle and a pack from tools/animation-format/test/fixtures (or your own models), set
+# `animations.bundle` in the lobby's paradisu.yml to the bundle (.mcdevtools/README.md, "Animated models"), and load the
+# built pack in your client by hand: the server does not send it yet.
+title = "Paradisu: animated models"
+on = "lobby"
+
+[[tests]]
+id = "animation-visuals"
+title = "A placed model looks right and animates smoothly"
+setup = []
+steps = [
+    "In the console: animation place manualtest pf_animated world <x> <y> <z> (next to you)",
+    "Compare the model with how it looks in Blockbench: shape, textures, bone positions",
+    "In the console: animation play manualtest <clip>",
+    "Walk about 60 blocks away and come back",
+]
+expect = "No missing-texture cubes, the parts are where Blockbench has them, the motion is smooth, and the model disappears and reappears without flicker"
+cleanup = ["animation remove manualtest"]

@@ -5,7 +5,7 @@ The dev network is run by [mcdevtools](https://github.com/Paradisu/mcdevtools) (
 | Path | What it is |
 | --- | --- |
 | `config.toml` | The network: a Velocity `proxy`, a standalone `limbo` (the `/vparadisu maintenance` waiting room), Purpur backends `lobby` and `creative`, the plugins, the build (`./gradlew -q shadowJar`, artifact `build/libs/ParadisuPlugin.jar`), PostgreSQL (`paradisu` and `luckperms`) with Liquibase, Redis. Personal overrides: `config.local.toml` (gitignored; start from `config.local.toml.example`) |
-| `templates/` | Preset configs rendered into every instance on each start: `plugins/<key>/<paper\|velocity\|limbo>/` for ConnectorPlugin and LuckPerms, `proxy/plugins/paradisu/paradisu.yml` and `paper-common/plugins/ParadisuPlugin/paradisu.yml` for the plugin itself. The generic base configs (`velocity.toml`, `paper-global.yml`, `server.properties`) come from mcdevtools |
+| `templates/` | Preset configs rendered into every instance on each start: `plugins/<key>/<paper\|velocity\|limbo>/` for ConnectorPlugin, LuckPerms and BetterModel, `proxy/plugins/paradisu/paradisu.yml` and `paper-common/plugins/ParadisuPlugin/paradisu.yml` for the plugin itself. The generic base configs (`velocity.toml`, `paper-global.yml`, `server.properties`) come from mcdevtools |
 | `db/seed/` | SQL seeds, one per changelog (`001.sql`, `002.sql`; the deliberate NULLs in `002.sql` exist so that changelog 003 has something to backfill). Personal rows: `db/seed/local.sql` (gitignored) |
 | `db/fixtures/` | Inventory fixtures in SNBT, loaded after a reset (`requires_changelog` skips a file when the reset stops earlier). Private ones: `db/fixtures.local/` |
 | `layouts/` | Extra zellij layouts (`dev ui backends`) |
@@ -22,6 +22,19 @@ The dev network is run by [mcdevtools](https://github.com/Paradisu/mcdevtools) (
 ## Instances
 
 `proxy` (25565), `limbo` (30000, not in the proxy's server list: the Paradisu proxy config's `limbo-server` points at it and ConnectorPlugin makes it `transferall` players back when the proxy starts, so `dev restart proxy` returns players from Limbo), `lobby` (30066) and `creative` (30067). Each backend has a `context` table (`server`, `warp`, `inventory`) that fills `${CONTEXT_*}` in the plugin's config. Set `enabled = false` on `creative` in `config.local.toml` to save memory; set `limbo` to disabled when no Limbo build exists yet for the Minecraft version in use.
+
+## Animated models
+
+The Paper backends run the pinned BetterModel version (keep its URL in `config.toml` in step with `bettermodel` in `gradle/libs.versions.toml`). BetterModel needs its config in full, so its template is its whole default file with a few values changed. No bundle is configured by default. To try one:
+
+```bash
+node tools/animation-format/src/cli.ts build --in tools/animation-format/test/fixtures --pack-out <dir>/pack --bundle-out <dir>/bundle.zip
+mkdir -p .mcdevtools/templates.local/paper-common/plugins/ParadisuPlugin
+cp .mcdevtools/templates/paper-common/plugins/ParadisuPlugin/paradisu.yml .mcdevtools/templates.local/paper-common/plugins/ParadisuPlugin/
+printf 'animations:\n  bundle: <dir>/bundle.zip\n' >> .mcdevtools/templates.local/paper-common/plugins/ParadisuPlugin/paradisu.yml
+dev restart --no-input lobby
+dev console lobby --send "animation place demo pf_cube world 0 60 0"
+```
 
 ## The Paradisu extension
 

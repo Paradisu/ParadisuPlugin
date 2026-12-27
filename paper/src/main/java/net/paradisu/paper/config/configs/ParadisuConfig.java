@@ -30,6 +30,7 @@ public final class ParadisuConfig {
     private Context context = new Context();
     private Database database = new Database();
     private Warps warps = new Warps();
+    private Animations animations = new Animations();
 
     @Getter
     @ConfigSerializable
@@ -55,6 +56,22 @@ public final class ParadisuConfig {
 
         @Setting("inventory")
         private String inventory = "paradisu";
+    }
+
+    @Getter
+    @ConfigSerializable
+    public static final class Animations {
+        @Comment("Needs the BetterModel plugin. Takes effect after a restart.")
+        @Setting("enabled")
+        private boolean enabled = true;
+
+        @Comment("The model bundle: an http(s) URL, or a file path relative to this folder. Empty for no models.")
+        @Setting("bundle")
+        private String bundle = "";
+
+        @Comment("Distance in blocks within which players are sent a model")
+        @Setting("view-distance")
+        private double viewDistance = 48;
     }
 
     @Getter

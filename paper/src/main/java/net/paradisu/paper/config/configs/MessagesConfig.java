@@ -69,10 +69,120 @@ public final class MessagesConfig {
     @Getter
     @ConfigSerializable
     public static final class Commands {
+        private Animation animation = new Animation();
         private Paradisu paradisu = new Paradisu();
         private Hat hat = new Hat();
         private Warp warp = new Warp();
         private Warps warps = new Warps();
+
+        @Getter
+        @ConfigSerializable
+        public static final class Animation {
+            private Place place = new Place();
+            private Remove remove = new Remove();
+            private Listing list = new Listing();
+            private Play play = new Play();
+            private Stop stop = new Stop();
+            private Reload reload = new Reload();
+
+            @Getter
+            @ConfigSerializable
+            public static final class Place {
+                @Setting("help-msg")
+                private String helpMsg = "<lang:paradisu.command.help.animation.place>";
+
+                @Setting("help-args")
+                private List<String> helpArgs = List.of(
+                        "<lang:paradisu.command.help.animation.place.0>",
+                        "<lang:paradisu.command.help.animation.place.1>",
+                        "<lang:paradisu.command.help.animation.place.2>",
+                        "<lang:paradisu.command.help.animation.place.3>",
+                        "<lang:paradisu.command.help.animation.place.4>",
+                        "<lang:paradisu.command.help.animation.place.5>",
+                        "<lang:paradisu.command.help.animation.place.6>");
+
+                @Setting("output")
+                private List<String> output = List.of(
+                        "<lang:paradisu.command.output.animation.place.0:'<gold><name>':'<gold><model>'>",
+                        "<lang:paradisu.command.output.animation.place.1:'<gold><name>'>",
+                        "<lang:paradisu.command.output.animation.place.2:'<gold><model>'>");
+            }
+
+            @Getter
+            @ConfigSerializable
+            public static final class Remove {
+                @Setting("help-msg")
+                private String helpMsg = "<lang:paradisu.command.help.animation.remove>";
+
+                @Setting("help-args")
+                private List<String> helpArgs = List.of("<lang:paradisu.command.help.animation.remove.0>");
+
+                @Setting("output")
+                private List<String> output = List.of(
+                        "<lang:paradisu.command.output.animation.remove.0:'<gold><name>'>",
+                        "<lang:paradisu.command.output.animation.remove.1:'<gold><name>'>");
+            }
+
+            @Getter
+            @ConfigSerializable
+            public static final class Listing {
+                @Setting("help-msg")
+                private String helpMsg = "<lang:paradisu.command.help.animation.list>";
+
+                @Setting("output")
+                private List<String> output = List.of(
+                        "<lang:paradisu.command.output.animation.list.0:'<gold><placements>'>",
+                        "<lang:paradisu.command.output.animation.list.1>");
+            }
+
+            @Getter
+            @ConfigSerializable
+            public static final class Play {
+                @Setting("help-msg")
+                private String helpMsg = "<lang:paradisu.command.help.animation.play>";
+
+                @Setting("help-args")
+                private List<String> helpArgs = List.of(
+                        "<lang:paradisu.command.help.animation.play.0>",
+                        "<lang:paradisu.command.help.animation.play.1>");
+
+                @Setting("output")
+                private List<String> output = List.of(
+                        "<lang:paradisu.command.output.animation.play.0:'<gold><clip>':'<gold><name>'>",
+                        "<lang:paradisu.command.output.animation.play.1:'<gold><name>'>",
+                        "<lang:paradisu.command.output.animation.play.2:'<gold><clip>':'<gold><name>'>");
+            }
+
+            @Getter
+            @ConfigSerializable
+            public static final class Stop {
+                @Setting("help-msg")
+                private String helpMsg = "<lang:paradisu.command.help.animation.stop>";
+
+                @Setting("help-args")
+                private List<String> helpArgs = List.of(
+                        "<lang:paradisu.command.help.animation.stop.0>",
+                        "<lang:paradisu.command.help.animation.stop.1>");
+
+                @Setting("output")
+                private List<String> output = List.of(
+                        "<lang:paradisu.command.output.animation.stop.0:'<gold><clip>':'<gold><name>'>",
+                        "<lang:paradisu.command.output.animation.stop.1:'<gold><name>'>",
+                        "<lang:paradisu.command.output.animation.stop.2:'<gold><clip>':'<gold><name>'>");
+            }
+
+            @Getter
+            @ConfigSerializable
+            public static final class Reload {
+                @Setting("help-msg")
+                private String helpMsg = "<lang:paradisu.command.help.animation.reload>";
+
+                @Setting("output")
+                private List<String> output = List.of(
+                        "<lang:paradisu.command.output.animation.reload.0:'<gold><added>':'<gold><changed>':'<gold><removed>'>",
+                        "<lang:paradisu.command.output.animation.reload.1>");
+            }
+        }
 
         @Getter
         @ConfigSerializable

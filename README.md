@@ -22,6 +22,7 @@ The two sides communicate through [ConnectorPlugin](https://github.com/Phoenix61
 - [ConnectorPlugin](https://github.com/Phoenix616/ConnectorPlugin) on the proxy and on every backend server (required dependency). The Redis or MQTT messenger is recommended: with the plugin message messenger, a server with no players online cannot send heartbeats, so it is not used as a warp destination until someone joins it
 - [LuckPerms](https://github.com/LuckPerms/LuckPerms) (used for permissions and rank prefixes)
 - A PostgreSQL database
+- [BetterModel](https://modrinth.com/plugin/bettermodel) 3.9.0 on Paper servers that show animated models (optional; without it only the animation system is off)
 
 Cloud, Hibernate, Liquibase, Configurate, and the other libraries are bundled into the jar.
 
@@ -50,6 +51,7 @@ Cloud, Hibernate, Liquibase, Configurate, and the other libraries are bundled in
   - Changes apply on every server immediately
 - Network-wide inventory, armor, off-hand and ender chest persistence, loaded on join and saved on quit, scoped by a configurable *inventory context*
 - Server session tracking
+- Animated Blockbench models (early): `/animation place <name> <model> <world> <x> <y> <z> [yaw]`, `remove`, `list`, `play <name> <clip>`, `stop <name> <clip>` and `reload`. Models come from a [model bundle](tools/animation-format/README.md) and are sent only to players nearby. Placements are not saved yet, so they are gone after a restart, and the server does not send the resource pack the models need
 - `/paradisu` (`about`, `reload`, `warp`)
 
 **General**
@@ -72,6 +74,14 @@ Paper servers also read `context` settings from `paradisu.yml`:
 | `context.warp` | Warp context: warps created on this server belong to it, and players warping to a warp in this context can be sent to this server |
 
 `warps.rate-limit` in `paradisu.yml` controls the `/warp` rate limit: `burst` (warps allowed in quick succession, default 3), `refill-seconds` (time to regain one, 5), `base-timeout-seconds` (first lockout, 10; doubles with every repeat), `max-timeout-seconds` (600) and `strike-decay-seconds` (rest time after which one repeat is forgiven, 300). Changes apply on `/paradisu reload`, which also clears current lockouts.
+
+`animations` in the Paper `paradisu.yml` controls the animated models: `enabled` (default true, needs a restart), `bundle` (an http(s) URL or a file path relative to the plugin folder; empty by default, meaning no models. A download that fails falls back to the last good one) and `view-distance` (blocks, default 48). `/paradisu reload` and `/animation reload` apply the last two; only models that changed are replaced.
+
+BetterModel should build no models or pack of its own here: see the [settings used in development](.mcdevtools/templates/plugins/bettermodel/paper/config.yml). Its `pack.rotation-mode` must be `FREE`.
+
+### Animation permissions
+
+`paradisu.animation.place`, `.remove`, `.list`, `.play`, `.stop` and `.reload` each allow the `/animation` subcommand of the same name.
 
 ### Warp permissions
 

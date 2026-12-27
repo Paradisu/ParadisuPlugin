@@ -11,8 +11,8 @@ Paradisu Plugin: one jar containing a **Velocity** plugin and a **Paper** plugin
 | Module | Role | Depends on |
 | --- | --- | --- |
 | `database` | JPA entities (`models/`), `Models` registry, Liquibase files in `src/main/resources/db/` | none (no platform code) |
-| `core` | Shared code: `ParadisuPlugin` interface, `DatabaseSession`, config loading, `TranslationManager`, `Messages`, `HelpManager`, `PackManager`, `messaging/` base classes, `utils/`; default lang file `messages_en.properties` | `database` |
-| `paper` | `ParadisuPaper`, commands, parsers, listeners, `sync/` async DB jobs, `warps/WarpManager`, `messaging/` (heartbeat, cluster state, messages), configs | `core` |
+| `core` | Shared code: `ParadisuPlugin` interface, `DatabaseSession`, config loading, `TranslationManager`, `Messages`, `HelpManager`, `PackManager`, `animation/` (model bundle, visibility), `messaging/` base classes, `utils/`; default lang file `messages_en.properties` | `database` |
+| `paper` | `ParadisuPaper`, commands, parsers, listeners, `sync/` async DB jobs, `warps/WarpManager`, `animation/` (animated models; `kr.toxicity.*` imports only under `animation/backend/bettermodel/`, placement state only on the `Paradisu-Animation` thread), `messaging/` (heartbeat, cluster state, messages), configs | `core` |
 | `velocity` | `ParadisuVelocity` (runs migrations), commands, listeners, teleport utils, `messaging/VelocityMessagingManager`, configs | `core` |
 | `build-logic` | Convention plugin `net.paradisu.java-conventions` (repos, toolchain, Spotless, resource expansion) | - |
 | `dev/` | **Git submodule**: [mcdevtools](https://github.com/Paradisu/mcdevtools) (the `dev` CLI, capture plugin, Liquibase runner as the included Gradle build `mcdevtools`, dev container image). Change it in that repository (see its AGENTS.md) and move the pinned version with `dev update` | - |
@@ -37,7 +37,7 @@ Root project shades everything into `build/libs/ParadisuPlugin.jar`. Dependency 
 ./gradlew :velocity:compileJava  # fast single-module compile check
 ```
 
-The Java code has no unit tests (`tools/*` has its own: `pnpm --filter "./tools/*" test`). Compiling proves it builds, not that it works: player-facing behavior is checked with bots in the `integration-tests` module (see [Runtime testing](#runtime-testing-with-dev)). Never claim runtime behavior or a `dev` flow worked unless you ran it.
+Only pure Java logic in `core` has unit tests (`core/src/test`, run by `./gradlew build`; `tools/*` has its own: `pnpm --filter "./tools/*" test`). Compiling proves it builds, not that it works: player-facing behavior is checked with bots in the `integration-tests` module (see [Runtime testing](#runtime-testing-with-dev)). Never claim runtime behavior or a `dev` flow worked unless you ran it.
 
 ## Runtime testing with `dev`
 

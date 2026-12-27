@@ -1,11 +1,13 @@
 [versions]
 adventure = "5.2.0"
+bettermodel = "3.9.0"
 blossom = "2.2.0"
 cloud-core = "2.1.0"
 cloud-minecraft = "2.0.1"
 configurate-yaml = "4.2.0"
 connectorplugin = "1.5.2-SNAPSHOT"
 fastutil = "8.5.2"
+gson = "2.14.0"
 guava = "33.7.2-jre"
 hibernate = "7.4.13.Final"
 indra = "4.0.0"
@@ -24,6 +26,7 @@ velocity-api = "4.2.1-20261007.005346-9"
 [libraries]
 adventure-api = { group = "net.kyori", name = "adventure-api", version.ref = "adventure" }
 adventure-text-minimessage = { group = "net.kyori", name = "adventure-text-minimessage", version.ref = "adventure" }
+bettermodel-bukkit-api = { group = "io.github.toxicity188", name = "bettermodel-bukkit-api", version.ref = "bettermodel" }
 cloud-core = { group = "org.incendo", name = "cloud-core", version.ref = "cloud-core" }
 cloud-minecraft-extras = { group = "org.incendo", name = "cloud-minecraft-extras", version.ref = "cloud-minecraft" }
 cloud-paper = { group = "org.incendo", name = "cloud-paper", version.ref = "cloud-minecraft" }
@@ -33,9 +36,12 @@ connectorplugin-bukkit = { group = "de.themoep.connectorplugin", name = "bukkit"
 connectorplugin-core = { group = "de.themoep.connectorplugin", name = "core", version.ref = "connectorplugin" }
 connectorplugin-velocity = { group = "de.themoep.connectorplugin", name = "velocity", version.ref = "connectorplugin" }
 fastutil-object-object-maps = { group = "com.nukkitx.fastutil", name = "fastutil-object-object-maps", version.ref = "fastutil" }
+gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 guava = { group = "com.google.guava", name = "guava", version.ref = "guava" }
 hibernate-core = { group = "org.hibernate.orm", name = "hibernate-core", version.ref = "hibernate" }
 hibernate-hikaricp = { group = "org.hibernate.orm", name = "hibernate-hikaricp", version.ref = "hibernate" }
+junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version.ref = "junit" }
+junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version.ref = "junit" }
 liquibase-core = { group = "org.liquibase", name = "liquibase-core", version.ref = "liquibase" }
 liquibase-slf4j = { group = "com.mattbertolini", name = "liquibase-slf4j", version.ref = "liquibase-slf4j" }
 log4j-slf4j-impl = { group = "org.apache.logging.log4j", name = "log4j-slf4j-impl", version.ref = "log4j-slf4j-impl" }
