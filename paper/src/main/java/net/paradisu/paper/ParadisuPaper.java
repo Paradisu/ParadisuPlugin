@@ -25,6 +25,7 @@ import net.paradisu.core.locale.TranslationManager;
 import net.paradisu.packets.DisplayPackets;
 import net.paradisu.paper.animation.AnimationService;
 import net.paradisu.paper.animation.PlacementRepository;
+import net.paradisu.paper.animation.integration.traincarts.TrainCartsIntegration;
 import net.paradisu.paper.animation.preview.PreviewServer;
 import net.paradisu.paper.commands.PaperCommandRegistrar;
 import net.paradisu.paper.config.PaperConfigManager;
@@ -62,6 +63,9 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
     private PlacementRepository animationPlacements;
 
     private PreviewServer previewServer;
+
+    /** Null unless TrainCarts is installed. Typed so that this class loads without it. */
+    private AutoCloseable trainCarts;
 
     @Override
     public void onLoad() {
@@ -104,6 +108,9 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
                 this.animationPlacements.sync();
                 this.previewServer = new PreviewServer(this, this.animationService);
                 this.previewServer.start();
+                if (Bukkit.getPluginManager().isPluginEnabled("Train_Carts")) {
+                    this.trainCarts = new TrainCartsIntegration(this, this.animationService);
+                }
             }
 
             this.commandManager = PaperCommandManager.builder()
@@ -291,6 +298,13 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
     @Override
     public void onDisable() {
         if (this.animationService != null) {
+            if (this.trainCarts != null) {
+                try {
+                    this.trainCarts.close();
+                } catch (Exception e) {
+                    this.logger.error("Failed to remove the TrainCarts integration", e);
+                }
+            }
             if (this.previewServer != null) {
                 this.previewServer.close();
             }

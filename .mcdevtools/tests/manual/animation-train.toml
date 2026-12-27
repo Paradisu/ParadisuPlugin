@@ -1,0 +1,54 @@
+# Manual tests of models carried by TrainCarts: `dev start`, then `dev manual run animation-train --player <name>` and
+# join. The setup builds a looping track and sends the demo train (templates/plugins/traincarts) around it: nothing to
+# build or type.
+title = "Paradisu: animated models on trains"
+on = "lobby"
+
+[[tests]]
+id = "carried"
+title = "A model rides a cart smoothly"
+setup = [
+    "forceload add 16 92 40 112",
+    "fill 20 56 96 34 58 104 air",
+    "fill 20 55 96 34 55 104 stone",
+    # The north side, over a small hill
+    "fill 25 56 96 28 56 96 stone",
+    "fill 21 56 96 23 56 96 rail[shape=east_west]",
+    "setblock 24 56 96 rail[shape=ascending_east]",
+    "fill 25 57 96 28 57 96 rail[shape=east_west]",
+    "setblock 29 56 96 rail[shape=ascending_west]",
+    "fill 30 56 96 33 56 96 rail[shape=east_west]",
+    # The other sides and the corners
+    "fill 21 56 104 33 56 104 rail[shape=east_west]",
+    "fill 20 56 97 20 56 103 rail[shape=north_south]",
+    "fill 34 56 97 34 56 103 rail[shape=north_south]",
+    "setblock 20 56 96 rail[shape=south_east]",
+    "setblock 34 56 96 rail[shape=south_west]",
+    "setblock 34 56 104 rail[shape=north_west]",
+    "setblock 20 56 104 rail[shape=north_east]",
+    # Powered rails keep it going
+    "setblock 22 55 104 redstone_block",
+    "setblock 22 56 104 powered_rail[shape=east_west]",
+    "setblock 32 55 96 redstone_block",
+    "setblock 32 56 96 powered_rail[shape=east_west]",
+    # The setup runs within one tick, and TrainCarts notices a new sign only after it: the repeater delays the power
+    "fill 30 53 105 30 53 106 stone",
+    'setblock 30 54 104 oak_sign{front_text:{messages:["[train]","spawn 0.3","pdModelTrain",""]}}',
+    "setblock 30 54 105 redstone_wire",
+    "setblock 30 54 106 repeater[facing=south,delay=4]",
+    "setblock 30 54 107 redstone_block",
+    "tp {player} 27 58 111 180 20",
+]
+steps = [
+    "Watch the cart go round a few times, over the hill and through the corners",
+    "Right-click the cart to ride it for a lap, looking at the model, then sneak to get off",
+]
+expect = "The model sits on the cart, turns with it in corners and tilts on the hill, gliding without stutter, lag or jumps, while its rod keeps turning. It never shows twice or stays behind"
+cleanup = [
+    "train destroyall",
+    "fill 30 54 104 30 54 107 air",
+    "fill 20 56 96 34 57 104 air",
+    "setblock 22 55 104 stone",
+    "setblock 32 55 96 stone",
+    "forceload remove 16 92 40 112",
+]

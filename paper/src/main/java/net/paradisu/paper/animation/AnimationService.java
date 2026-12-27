@@ -55,6 +55,7 @@ import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.scheduler.BukkitTask;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import java.io.IOException;
@@ -139,6 +140,10 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
 
         private ModelCatalog.Entry entry;
         private DisplayInstance handle;
+        /** Where it is now. Only {@link AnimationService#move} changes this from where it was placed. */
+        private volatile Location location;
+
+        private final Quaternionf rotation = new Quaternionf();
         private List<TriggerSpec> triggers = List.of();
         /** Whether the main thread was last told to show entities to somebody. */
         private boolean entitiesShown;
@@ -151,6 +156,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
                 Placement placement, @Nullable AnimationAudience audience, ModelCatalog.@Nullable Entry fixed) {
             this.fixed = fixed;
             this.placement = placement;
+            this.location = placement.location();
             this.audience = audience;
         }
 
@@ -166,7 +172,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
 
         @Override
         public Location location() {
-            return this.placement.location().clone();
+            return this.location.clone();
         }
 
         @Override
@@ -290,6 +296,46 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         Instance instance = new Instance(placement, visibleTo);
         execute(() -> add(instance));
         return Optional.of(instance);
+    }
+
+    /**
+     * Moves an instance and turns it, roll included. Meant to be called every tick by whatever carries it. Callable
+     * from any thread.
+     *
+     * @param location where it is now; its yaw and pitch turn it too
+     * @param rotation a further rotation of the model
+     */
+    public void move(AnimatedInstance instance, Location location, Quaternionf rotation) {
+        Location to = location.clone();
+        Quaternionf turn = new Quaternionf(rotation);
+        execute(() -> {
+            Instance target = this.instances.get(instance.name());
+            if (target == null || (to.equals(target.location) && turn.equals(target.rotation, 1e-5F))) {
+                return;
+            }
+            boolean otherWorld = !to.getWorld().equals(target.location.getWorld());
+            target.location = to;
+            target.rotation.set(turn);
+            if (otherWorld) {
+                // Whoever saw it is in the old world, so it starts over
+                despawn(target);
+                this.views.remove(target.name());
+                add(target);
+                return;
+            }
+            this.views.put(target.name(), to.getWorld().getUID(), to.getX(), to.getY(), to.getZ());
+            if (target.handle == null) {
+                return;
+            }
+            for (int i = 0; i < target.triggers.size(); i++) {
+                if (target.triggers.get(i).type().equals(TriggerSpec.PROXIMITY)) {
+                    placeProximity(target, i);
+                }
+            }
+            target.handle.move(to, turn);
+            target.handle.flush();
+            syncEntities(target, true);
+        });
     }
 
     @Override
@@ -474,6 +520,16 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
 
     /** Plays an animation of a placement, for everyone watching it. */
     public CompletableFuture<Result> play(String name, String clip) {
+        return play(name, clip, AnimationAudience.all());
+    }
+
+    /**
+     * Plays an animation of a placement.
+     *
+     * @param audience who sees it: {@link AnimationAudience#all()} for one playback everyone watching shares, anything
+     *     else for a playback of their own for those of the audience who are watching now
+     */
+    public CompletableFuture<Result> play(String name, String clip, AnimationAudience audience) {
         return run(() -> {
             Instance instance = this.instances.get(name);
             if (instance == null) {
@@ -482,8 +538,14 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
             if (!hasClip(instance, clip)) {
                 return Result.UNKNOWN_CLIP;
             }
-            instance.playing.add(clip);
-            playShared(instance, clip, PlayOptions.DEFAULT, null);
+            if (audience == AnimationAudience.all()) {
+                instance.playing.add(clip);
+                playShared(instance, clip, PlayOptions.DEFAULT, null);
+            } else {
+                instance.viewers.stream()
+                        .filter(viewer -> audience.includes(viewer.getUniqueId()))
+                        .forEach(viewer -> playFor(instance, clip, viewer, PlayOptions.DEFAULT, viewer.getUniqueId()));
+            }
             return Result.OK;
         });
     }
@@ -765,7 +827,6 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
     /** Plays the sounds and particles of an animation as it runs, and tells the caller's listener. */
     private FrameListener frames(Instance instance, Run run, PlayOptions options) {
         DisplayInstance handle = instance.handle;
-        Location origin = instance.placement.location();
         return (from, to) -> {
             options.frames().advanced(from, to);
             // Looked up each time: a preview's model changes while it plays
@@ -784,7 +845,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
                                     : viewer.getUniqueId().equals(run.only()))
                             .filter(viewer -> allowed(instance, effect.audience(), viewer, run))
                             .toList();
-                    Vector3f at = position(handle, origin, effect.locator());
+                    Vector3f at = position(handle, instance.location, effect.locator());
                     EffectPlayer.play(effect, recipients, at.x, at.y, at.z);
                 }
             }
@@ -856,7 +917,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
     }
 
     private static EntityLayer.Label label(Instance instance, AnimationData.Text text, Set<Player> viewers) {
-        Vector3f at = position(instance.handle, instance.placement.location(), text.locator());
+        Vector3f at = position(instance.handle, instance.location, text.locator());
         Location location = instance.location();
         location.set(at.x + text.x(), at.y + text.y(), at.z + text.z());
         location.setYaw(0);
@@ -900,7 +961,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
 
     private void add(Instance instance) {
         this.instances.put(instance.name(), instance);
-        Location at = instance.placement.location();
+        Location at = instance.location;
         this.views.put(instance.name(), at.getWorld().getUID(), at.getX(), at.getY(), at.getZ());
         spawnModel(instance);
         refresh();
@@ -921,9 +982,13 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         if (instance.entry == null) {
             return;
         }
-        Location at = instance.placement.location();
         instance.handle = new DisplayInstance(
-                instance.entry.name(), instance.entry.namespace(), instance.entry.model(), at, this.viewDistance);
+                instance.entry.name(),
+                instance.entry.namespace(),
+                instance.entry.model(),
+                instance.location,
+                this.viewDistance);
+        instance.handle.move(instance.location, instance.rotation);
         startTriggers(instance);
         instance.playing.stream()
                 .filter(clip -> hasClip(instance, clip))
@@ -931,22 +996,25 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
     }
 
     private void startTriggers(Instance instance) {
-        Location at = instance.placement.location();
         List<TriggerSpec> own = instance.placement.triggers();
         instance.triggers = own != null ? own : instance.entry.data().triggers();
         for (int i = 0; i < instance.triggers.size(); i++) {
-            TriggerSpec trigger = instance.triggers.get(i);
-            if (trigger.type().equals(TriggerSpec.PROXIMITY)) {
-                this.proximity.put(
-                        new TriggerKey(instance.name(), i),
-                        at.getWorld().getUID(),
-                        at.getX(),
-                        at.getY(),
-                        at.getZ(),
-                        trigger.radius());
+            if (instance.triggers.get(i).type().equals(TriggerSpec.PROXIMITY)) {
+                placeProximity(instance, i);
             }
         }
         startSources(instance);
+    }
+
+    private void placeProximity(Instance instance, int index) {
+        Location at = instance.location;
+        this.proximity.put(
+                new TriggerKey(instance.name(), index),
+                at.getWorld().getUID(),
+                at.getX(),
+                at.getY(),
+                at.getZ(),
+                instance.triggers.get(index).radius());
     }
 
     private void startSources(Instance instance) {

@@ -12,7 +12,7 @@ Paradisu Plugin: one jar containing a **Velocity** plugin and a **Paper** plugin
 | --- | --- | --- |
 | `database` | JPA entities (`models/`), `Models` registry, Liquibase files in `src/main/resources/db/` | none (no platform code) |
 | `core` | Shared code: `ParadisuPlugin` interface, `DatabaseSession`, config loading, `TranslationManager`, `Messages`, `HelpManager`, `PackManager`, `animation/` (model bundle, visibility, `bake/` the only place for `kr.toxicity.*`/`org.redlance.*` imports, `pose/` playback), `messaging/` base classes, `utils/`; default lang file `messages_en.properties` | `database` |
-| `paper` | `ParadisuPaper`, commands, parsers, listeners, `sync/` async DB jobs, `warps/WarpManager`, `animation/` (animated models; placement and playback state only on the `Paradisu-Animation` thread), `messaging/` (heartbeat, cluster state, messages), configs | `core` |
+| `paper` | `ParadisuPaper`, commands, parsers, listeners, `sync/` async DB jobs, `warps/WarpManager`, `animation/` (animated models; placement and playback state only on the `Paradisu-Animation` thread; `integration/traincarts/` is the only place for `com.bergerkiller.*` imports, and nothing outside it may name its classes except the guarded creation in `ParadisuPaper`), `messaging/` (heartbeat, cluster state, messages), configs | `core` |
 | `velocity` | `ParadisuVelocity` (runs migrations), commands, listeners, teleport utils, `messaging/VelocityMessagingManager`, configs | `core` |
 | `paper-packets` | `DisplayPackets`, built with `paperweight`; the only place for `net.minecraft.*` and CraftBukkit imports | - |
 | `build-logic` | Convention plugin `net.paradisu.java-conventions` (repos, toolchain, Spotless, resource expansion) | - |

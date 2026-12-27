@@ -1,6 +1,7 @@
 [versions]
 adventure = "5.2.0"
 bettermodel = "3.9.0"
+bkcommonlib = "2.0.6"
 fastutil-full = "8.5.19"
 joml = "1.10.9"
 mochafloats = "6.3.0"
@@ -24,12 +25,14 @@ lombok = "9.8.0"
 luckperms-api = "5.5"
 paper-api = "26.3.build.157-beta"
 paperweight = "2.0.0-beta.24"
+traincarts = "2.0.5"
 postgresql = "42.7.14"
 shadow = "9.6.1"
 spotless = "8.10.4"
 velocity-api = "4.2.1-20261007.005346-9"
 
 [libraries]
+bkcommonlib = { group = "com.bergerkiller.bukkit", name = "BKCommonLib", version.ref = "bkcommonlib" }
 bettermodel-api = { group = "io.github.toxicity188", name = "bettermodel-api", version.ref = "bettermodel" }
 fastutil-full = { group = "it.unimi.dsi", name = "fastutil", version.ref = "fastutil-full" }
 joml = { group = "org.joml", name = "joml", version.ref = "joml" }
@@ -62,6 +65,8 @@ postgresql = { group = "org.postgresql", name = "postgresql", version.ref = "pos
 shadow = { group = "com.gradleup.shadow", name = "shadow-gradle-plugin", version.ref = "shadow" }
 spotless = { group = "com.diffplug.spotless", name = "spotless-plugin-gradle", version.ref = "spotless" }
 velocity-api = { group = "com.velocitypowered", name = "velocity-api", version.ref = "velocity-api" }
+
+traincarts = { group = "com.bergerkiller.bukkit", name = "TrainCarts", version.ref = "traincarts" }
 
 [bundles]
 adventure-paper = [

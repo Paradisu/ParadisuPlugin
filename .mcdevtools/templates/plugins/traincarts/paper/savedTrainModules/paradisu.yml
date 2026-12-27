@@ -1,0 +1,31 @@
+# Demo trains carrying animated models, for the manual and integration tests. Spawn with a "spawn" sign.
+pdModelTrain:
+  carts:
+    '1':
+      entityType: MINECART
+      model:
+        type: ENTITY
+        entityType: MINECART
+        attachments:
+          '1':
+            type: PARADISU_MODEL
+            model: pf_demo
+            position:
+              posY: 0.6
+          '2':
+            type: SEAT
+pdTestTrain:
+  carts:
+    '1':
+      entityType: MINECART
+      model:
+        type: ENTITY
+        entityType: MINECART
+        attachments:
+          '1':
+            type: PARADISU_MODEL
+            model: it_model
+            position:
+              posY: 0.6
+          '2':
+            type: SEAT

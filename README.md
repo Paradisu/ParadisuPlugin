@@ -52,7 +52,7 @@ Animated models draw with packets made for one Minecraft version. On a server ru
   - Changes apply on every server immediately
 - Network-wide inventory, armor, off-hand and ender chest persistence, loaded on join and saved on quit, scoped by a configurable *inventory context*
 - Server session tracking
-- Animated Blockbench models (early): [placed models](#animated-models) from a [model bundle](tools/animation-format/README.md), sent only to players nearby, with sounds, particles and text (which can be timed and limited to some players), started by looping, proximity or click triggers. The server does not yet send the resource pack placed models need. Artists can [preview](#previewing-from-blockbench) a model from Blockbench
+- Animated Blockbench models (early): [placed models](#animated-models) from a [model bundle](tools/animation-format/README.md), sent only to players nearby, with sounds, particles and text (which can be timed and limited to some players), started by looping, proximity or click triggers or [TrainCarts](#traincarts) signs, and carried by carts. The server does not yet send the resource pack placed models need. Artists can [preview](#previewing-from-blockbench) a model from Blockbench
 - `/paradisu` (`about`, `reload`, `warp`)
 
 **General**
@@ -97,6 +97,22 @@ Placements are saved in the database. Servers with the same `context.animation` 
 The Velocity `paradisu.yml` has `local-files` (`port`, `bind`, `files`; off by default), which serves the listed files over HTTP. The dev network uses it for the sample model pack; production packs belong on a real web server.
 
 `animations` in the Paper `paradisu.yml` controls the system: `enabled` (default true, needs a restart), `bundle` (an http(s) URL or a file path relative to the plugin folder; empty by default, meaning no models. A download that fails falls back to the last good one) and `view-distance` (blocks, default 48). `/paradisu reload` applies the last two; only models that changed are replaced.
+
+#### TrainCarts
+
+With [TrainCarts](https://github.com/bergerhealer/TrainCarts) installed:
+
+- **Sign.** A train passing it plays an animation of a placement:
+
+  ```
+  [train]
+  panimate
+  <placement name>
+  <animation name>
+  ```
+
+  `panimate riders` shows it to the passengers only. It works as a train, cart or remote control sign, on TC-Coasters track too. Building one needs `paradisu.animation.sign`.
+- **Attachment.** `PARADISU_MODEL` in the attachment editor (`/train menu`) puts a model on a cart; set its model name. The model follows the cart, roll included, runs its own triggers, and is sent to those TrainCarts shows the cart to.
 
 #### Previewing from Blockbench
 

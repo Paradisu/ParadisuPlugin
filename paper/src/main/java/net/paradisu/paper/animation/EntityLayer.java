@@ -86,12 +86,16 @@ final class EntityLayer {
         for (int i = 0; i < spawned.entities.size(); i++) {
             Entity entity = spawned.entities.get(i);
             Set<Player> wanted = state.viewers();
+            Location at = i < state.boxes().size()
+                    ? state.boxes().get(i).at()
+                    : state.labels().get(i - state.boxes().size()).at();
+            // A model can be carried around
+            if (!entity.getLocation().equals(at)) {
+                entity.teleport(at);
+            }
             if (i >= state.boxes().size()) {
                 Label label = state.labels().get(i - state.boxes().size());
                 wanted = label.viewers();
-                if (!entity.getLocation().equals(label.at())) {
-                    entity.teleport(label.at());
-                }
                 // A preview's texts are edited while they show
                 TextDisplay text = (TextDisplay) entity;
                 if (!label.text().equals(text.text())) {

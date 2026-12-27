@@ -34,6 +34,11 @@ repositories {
     maven("https://repo.minebench.de/") {
         content { includeGroup("de.themoep.connectorplugin") }
     }
+    maven("https://ci.mg-dev.eu/plugin/repository/everything/") {
+        content { includeGroup("com.bergerkiller.bukkit") }
+        // Only compiled against. Their POMs import a BOM with unpublished snapshots, so take the jars alone.
+        metadataSources { artifact() }
+    }
 }
 
 // Use providers.gradleProperty(...) instead of properties[...]

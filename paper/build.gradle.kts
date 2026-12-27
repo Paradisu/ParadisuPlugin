@@ -17,6 +17,9 @@ dependencies {
     compileOnly(libs.paper.api)
     compileOnly(libs.connectorplugin.bukkit)
     compileOnly(libs.luckperms.api)
+    // Optional at runtime, so only what is used is compiled against
+    compileOnly(libs.traincarts) { isTransitive = false }
+    compileOnly(libs.bkcommonlib) { isTransitive = false }
 }
 
 description = "paper"

@@ -446,6 +446,7 @@ public class FooMessage extends RegisteredMessage<BukkitConnectorPlugin, Player>
 | `TriggerGate`, `EntryTracker`, `EffectTimeline` | `core/.../animation/` | Cooldowns and modes, entering a radius, effects by tick |
 | `ModelCatalog` | `paper/.../animation/` | Compiled models, swapped atomically on reload |
 | `PreviewServer` | `paper/.../animation/preview/` | [Previews from Blockbench](#preview-protocol) |
+| `TrainCartsIntegration` | `paper/.../animation/integration/traincarts/` | The `panimate` sign and the `PARADISU_MODEL` cart attachment. The only package that may import `com.bergerkiller.*` |
 | `ModelInstance`, `Playback` | `paper/.../animation/api/` | One model in the world, and one animation playing on it |
 | `DisplayInstance` | `paper/.../animation/render/` | Draws a model as item displays riding an invisible one, and ticks its animations |
 | `DisplayPackets` | `paper-packets/` | The only code that may import `net.minecraft.*` or CraftBukkit |
@@ -461,6 +462,8 @@ BetterModel is used as a library only: it is shaded and relocated (`build.gradle
 Other features use `AnimationApi` (`paradisu.animationService()`, null when unavailable): `spawn` unsaved instances, `play` to an `AnimationAudience`, `registerSelector` for a new audience name, and `registerTrigger` for a new trigger type (a `TriggerSource` per placement, which calls its `TriggerSink`).
 
 The dev network builds the models in `.mcdevtools/models/` and `integration-tests/models/` on every start ([.mcdevtools/README.md](.mcdevtools/README.md#animated-models)). A test which needs a new animation adds it to a model there, not to files under `.mcdevtools/run`.
+
+TrainCarts is optional: `ParadisuPaper` creates `TrainCartsIntegration` only when it is enabled, and keeps it as an `AutoCloseable`, so nothing outside that package may name its classes. TrainCarts and BKCommonLib are compiled against without their dependencies (`ci.mg-dev.eu`, jars only). A cart attachment positions its model from `onTick` (main thread, every tick) with `AnimationService.move`. TrainCarts restores saved trains before our plugin enables, so registering the attachment type also rebuilds the attachments of existing carts. The demo trains `pdModelTrain` and `pdTestTrain` are in `.mcdevtools/templates/plugins/traincarts/`; TrainCarts only hears redstone through redstone events, so a test powers a sign through redstone wire.
 
 ### Preview protocol
 

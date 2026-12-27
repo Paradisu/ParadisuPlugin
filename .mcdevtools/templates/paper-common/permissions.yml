@@ -21,3 +21,5 @@ paradisu.animation.preview:
   default: true
 paradisu.animation.preview.place:
   default: true
+paradisu.animation.sign:
+  default: true

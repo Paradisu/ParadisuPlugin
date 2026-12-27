@@ -42,6 +42,7 @@ models = ["../ParadisuResourcePack/models-src"]  # relative to this project
 ```
 
 - **Check it by eye:** `dev manual run animation --player <name>`, then join. The tests place the model and move you to it.
+- **On trains:** `dev manual run animation-train --player <name>` builds a looping track and sends a demo train round it. The demo trains are in `templates/plugins/traincarts/`.
 - **Preview from Blockbench:** already on, for `lobby` only. Load the plugin from `http://127.0.0.1:8766/paradisu.js`, and pair ([plugin guide](../tools/blockbench-plugin/README.md)) with `ws://127.0.0.1:8765`. `dev manual run animation-preview` walks through it.
 
 From a dev container, your computer needs ports 8765 and 8766 forwarded: an existing container picks this up after a rebuild, or add them in the *Ports* panel of VS Code. The pack address is always `127.0.0.1`, so players joining through `dev share` do not get the sample pack.
