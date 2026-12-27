@@ -1,0 +1,21 @@
+{
+  "name": "@paradisu/blockbench-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "scripts": {
+    "build": "esbuild src/plugin.ts --bundle --format=iife --target=es2022 --outfile=dist/paradisu.js",
+    "typecheck": "tsc -p .",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "@paradisu/animation-format": "workspace:*",
+    "fflate": "0.8.4"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  }
+}

@@ -87,6 +87,20 @@ public final class MessagesConfig {
             private Movehere movehere = new Movehere();
             private Visible visible = new Visible();
             private Triggers triggers = new Triggers();
+            private Pair pair = new Pair();
+
+            @Getter
+            @ConfigSerializable
+            public static final class Pair {
+                @Setting("help-msg")
+                private String helpMsg = "<lang:paradisu.command.help.animation.pair>";
+
+                @Setting("output")
+                private List<String> output = List.of(
+                        "<lang:paradisu.command.output.animation.pair.0:'<gold><code>'>",
+                        "<lang:paradisu.command.output.animation.pair.1>",
+                        "<lang:paradisu.command.output.animation.pair.2>");
+            }
 
             @Getter
             @ConfigSerializable

@@ -25,6 +25,7 @@ import net.paradisu.core.locale.TranslationManager;
 import net.paradisu.paper.animation.AnimationService;
 import net.paradisu.paper.animation.PlacementRepository;
 import net.paradisu.paper.animation.backend.bettermodel.BetterModelBackend;
+import net.paradisu.paper.animation.preview.PreviewServer;
 import net.paradisu.paper.commands.PaperCommandRegistrar;
 import net.paradisu.paper.config.PaperConfigManager;
 import net.paradisu.paper.config.configs.MessagesConfig;
@@ -59,6 +60,8 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
     private AnimationService animationService;
 
     private PlacementRepository animationPlacements;
+
+    private PreviewServer previewServer;
 
     @Override
     public void onLoad() {
@@ -100,6 +103,8 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
                     this.animationService.start();
                     this.animationPlacements = new PlacementRepository(this, this.animationService);
                     this.animationPlacements.sync();
+                    this.previewServer = new PreviewServer(this, this.animationService);
+                    this.previewServer.start();
                 } else {
                     this.logger.info("BetterModel is not enabled, so animations are disabled");
                 }
@@ -250,6 +255,15 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
         return animationPlacements;
     }
 
+    /**
+     * Returns the server Blockbench previews connect to.
+     *
+     * @return the preview server, or null if animations are unavailable
+     */
+    public PreviewServer previewServer() {
+        return previewServer;
+    }
+
     /** Reloads the plugin. */
     @Override
     public void reload() {
@@ -260,6 +274,7 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
         if (this.animationService != null) {
             this.animationService.reload();
             this.animationPlacements.sync();
+            this.previewServer.reload();
         }
         logger().info("Reloaded Paradisu Paper plugin");
     }
@@ -268,6 +283,9 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
     @Override
     public void onDisable() {
         if (this.animationService != null) {
+            if (this.previewServer != null) {
+                this.previewServer.close();
+            }
             this.animationService.close();
         }
         if (this.messagingManager != null) {

@@ -62,6 +62,7 @@ graph TD
 | `.mcdevtools/` | Paradisu's dev setup: `config.toml` (network), templates, DB seeds and fixtures, layouts, profiles, and `extensions/paradisu` (TypeScript: template variables, `vparadisu reload` on share changes, the commands that read the Paradisu schema) | - |
 | `build-logic` | Included build with the `net.paradisu.java-conventions` plugin: repositories, Java toolchain, Spotless, `processResources` templating | - |
 | `tools/animation-format` | TypeScript (pnpm): exports Blockbench models to pack assets and the model bundle ([README](tools/animation-format/README.md)); check with `pnpm -r typecheck` and `pnpm --filter "./tools/*" test` | - |
+| `tools/blockbench-plugin` | TypeScript: the Blockbench plugin, built into one file ([README](tools/blockbench-plugin/README.md)); speaks the [preview protocol](CONTRIBUTING.md#preview-protocol) of `PreviewServer`, so change both together |
 
 Dependencies are declared per module in `build.gradle.kts` using the version catalog [gradle/libs.versions.toml](gradle/libs.versions.toml). `core` uses `compileOnly` for most libraries; the platform modules decide what is bundled.
 
@@ -443,12 +444,29 @@ public class FooMessage extends RegisteredMessage<BukkitConnectorPlugin, Player>
 | `EntityLayer` | `paper/.../animation/` | The real entities (click boxes, text), main thread only |
 | `TriggerGate`, `EntryTracker`, `EffectTimeline` | `core/.../animation/` | Cooldowns and modes, entering a radius, effects by tick |
 | `ModelCatalog` | `paper/.../animation/` | Compiled models, swapped atomically on reload |
+| `PreviewServer` | `paper/.../animation/preview/` | [Previews from Blockbench](#preview-protocol) |
 | `ModelBackend`, `ModelHandle` | `paper/.../animation/api/` | What renders a model |
 | `BetterModelBackend` | `paper/.../animation/backend/bettermodel/` | The only code that may import `kr.toxicity.*` |
 
 Placement state belongs to the `Paradisu-Animation` thread: change it by handing work to that thread, never with locks. BetterModel is `compileOnly` and pinned to the version the dev network installs; its models are built one at a time, so never call BetterModel's reload.
 
 Other features use `AnimationApi` (`paradisu.animationService()`, null when unavailable): `spawn` unsaved instances, `play` to an `AnimationAudience`, `registerSelector` for a new audience name, and `registerTrigger` for a new trigger type (a `TriggerSource` per placement, which calls its `TriggerSink`).
+
+### Preview protocol
+
+`PreviewServer` (`paper/.../animation/preview/`) speaks to the [Blockbench plugin](tools/blockbench-plugin/README.md) (`src/client.ts`) over a WebSocket; `PreviewSessions` and `PreviewModel` in `core/.../animation/preview/` hold the codes, sessions and limits. Messages are JSON objects with `v` (protocol version, 1), `type` and, on requests, an `id` that the reply repeats.
+
+| Request | Fields | `ok` reply |
+| --- | --- | --- |
+| `hello` | | |
+| `pair` | `code` | `session` (secret token), `sessionId`, `player` |
+| `resume` | `session` | as `pair` |
+| `model.update` | `name`, `model` (the .bbmodel), `data` (animation JSON), `packHash`, `port`, `path` | `clips`, once the client has the pack |
+| `preview.play`, `preview.stop` | `clip` | |
+| `preview.move` | | |
+| `preview.place` | `name`, `model` (a released model) | |
+
+The server also sends `error` (`message`) and `pack.status` (`loading`, `loaded`). The pack namespace is `paradisu_preview_<sessionId>`, so a preview cannot replace released assets, and the server builds the pack address itself from `port`, `path` and `packHash`, always on `127.0.0.1`. Keep it that way: nothing a client sends may choose where a player's client connects. A change that older plugins cannot handle needs a new protocol version.
 
 ## Reusable utilities
 

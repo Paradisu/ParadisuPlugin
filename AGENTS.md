@@ -18,6 +18,7 @@ Paradisu Plugin: one jar containing a **Velocity** plugin and a **Paper** plugin
 | `dev/` | **Git submodule**: [mcdevtools](https://github.com/Paradisu/mcdevtools) (the `dev` CLI, capture plugin, Liquibase runner as the included Gradle build `mcdevtools`, dev container image). Change it in that repository (see its AGENTS.md) and move the pinned version with `dev update` | - |
 | `integration-tests` | JUnit tests that drive bots against the running dev network (`dev test run`); not part of `./gradlew build` | testkit of mcdevtools |
 | `tools/animation-format` | TypeScript (pnpm): exports Blockbench models to pack assets and the model bundle ([README](tools/animation-format/README.md)); check with `pnpm -r typecheck` and `pnpm --filter "./tools/*" test` | - |
+| `tools/blockbench-plugin` | TypeScript: the Blockbench plugin, built into one file ([README](tools/blockbench-plugin/README.md)); speaks the [preview protocol](CONTRIBUTING.md#preview-protocol) of `PreviewServer`, so change both together | - |
 | `.mcdevtools/` | Paradisu's dev config: `config.toml` (network), templates, seeds, fixtures, layouts, profiles and `extensions/paradisu` (TypeScript). See [.mcdevtools/README.md](.mcdevtools/README.md) | - |
 
 Root project shades everything into `build/libs/ParadisuPlugin.jar`. Dependency versions live only in `gradle/libs.versions.toml`.

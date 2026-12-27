@@ -51,7 +51,7 @@ Cloud, Hibernate, Liquibase, Configurate, and the other libraries are bundled in
   - Changes apply on every server immediately
 - Network-wide inventory, armor, off-hand and ender chest persistence, loaded on join and saved on quit, scoped by a configurable *inventory context*
 - Server session tracking
-- Animated Blockbench models (early): [placed models](#animated-models) from a [model bundle](tools/animation-format/README.md), sent only to players nearby, with sounds, particles and text, started by looping, proximity or click triggers. The server does not yet send the resource pack the models need
+- Animated Blockbench models (early): [placed models](#animated-models) from a [model bundle](tools/animation-format/README.md), sent only to players nearby, with sounds, particles and text, started by looping, proximity or click triggers. The server does not yet send the resource pack placed models need. Artists can [preview](#previewing-from-blockbench) a model from Blockbench
 - `/paradisu` (`about`, `reload`, `warp`)
 
 **General**
@@ -94,6 +94,27 @@ Each needs the permission `paradisu.animation.<subcommand>`.
 Placements are saved in the database. Servers with the same `context.animation` share them, and a change applies on all of them immediately; triggers run on each server separately.
 
 `animations` in the Paper `paradisu.yml` controls the system: `enabled` (default true, needs a restart), `bundle` (an http(s) URL or a file path relative to the plugin folder; empty by default, meaning no models. A download that fails falls back to the last good one) and `view-distance` (blocks, default 48). `/paradisu reload` applies the last two; only models that changed are replaced.
+
+#### Previewing from Blockbench
+
+The [Blockbench plugin](tools/blockbench-plugin/README.md) shows an artist their model in game, to them alone. Off by default; in the Paper `paradisu.yml`:
+
+```yaml
+animations:
+  preview:
+    enabled: true
+    bind: 127.0.0.1
+    port: 8765
+```
+
+| Permission | Allows |
+| --- | --- |
+| `paradisu.animation.preview` | `/animation pair` and previewing |
+| `paradisu.animation.preview.place` | Also saving a placement of a released model from Blockbench |
+
+`/animation pair` gives a one-time code for Blockbench. Removing the permission ends the session. `/paradisu reload` applies these settings.
+
+For artists who are not on the server's machine, keep `bind` on `127.0.0.1` and put a TLS reverse proxy (`wss://`) in front, one path per server. Behind a proxy every artist shares one address, so they also share the limit on pairing attempts. Blockbench and Minecraft must run on the same computer: the client downloads the preview pack from Blockbench.
 
 BetterModel should build no models or pack of its own here: see the [settings used in development](.mcdevtools/templates/plugins/bettermodel/paper/config.yml). Its `pack.rotation-mode` must be `FREE`.
 

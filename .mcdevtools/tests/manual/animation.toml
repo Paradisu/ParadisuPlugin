@@ -18,3 +18,39 @@ steps = [
 ]
 expect = "No missing-texture cubes, the parts are where Blockbench has them, the motion is smooth, and the model disappears and reappears without flicker"
 cleanup = ["animation remove manualtest"]
+
+# The preview tests need desktop Blockbench on the computer the client runs on, the plugin from
+# tools/blockbench-plugin, previews enabled on the lobby (.mcdevtools/README.md, "Animated models") and
+# paradisu.animation.preview.
+
+[[tests]]
+id = "animation-preview-no-reload"
+title = "An animation-only edit previews without loading a pack again"
+setup = []
+steps = [
+    "Run /animation pair, connect Blockbench to ws://127.0.0.1:8765 and preview a model with an animation",
+    "Accept the pack and compare the model with Blockbench",
+    "Change only a keyframe, then preview again",
+]
+expect = "The model appears in front of you, and the second preview shows the new motion without any pack loading screen"
+
+[[tests]]
+id = "animation-preview-texture"
+title = "A texture edit reaches the client"
+setup = []
+steps = [
+    "With a preview showing, paint a visible change on a texture and preview again",
+]
+expect = "The client loads the pack once and the model shows the new texture, with no missing-texture cubes"
+
+[[tests]]
+id = "animation-preview-plugin"
+title = "The plugin works inside Blockbench"
+setup = []
+steps = [
+    "Turn on Paradisu: Preview on save, change something and save",
+    "Add a trigger and a text, save, close the model and open it again",
+    "Remove trigger lists the trigger you added",
+    "Close Blockbench",
+]
+expect = "Saving updates the preview, the trigger and text survive reopening, errors are readable, and closing Blockbench removes the preview"

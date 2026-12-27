@@ -9,6 +9,7 @@ connectorplugin = "1.5.2-SNAPSHOT"
 fastutil = "8.5.2"
 gson = "2.14.0"
 guava = "33.7.2-jre"
+java-websocket = "1.6.1"
 hibernate = "7.4.13.Final"
 indra = "4.0.0"
 junit = "6.1.3"
@@ -40,6 +41,7 @@ gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 guava = { group = "com.google.guava", name = "guava", version.ref = "guava" }
 hibernate-core = { group = "org.hibernate.orm", name = "hibernate-core", version.ref = "hibernate" }
 hibernate-hikaricp = { group = "org.hibernate.orm", name = "hibernate-hikaricp", version.ref = "hibernate" }
+java-websocket = { group = "org.java-websocket", name = "Java-WebSocket", version.ref = "java-websocket" }
 junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version.ref = "junit" }
 junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version.ref = "junit" }
 liquibase-core = { group = "org.liquibase", name = "liquibase-core", version.ref = "liquibase" }

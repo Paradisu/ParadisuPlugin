@@ -8,6 +8,10 @@ dependencies {
     implementation(libs.bundles.cloud.paper)
     implementation(libs.bundles.database)
     implementation(libs.configurate.yaml)
+    implementation(libs.java.websocket) {
+        // Paper provides SLF4J
+        exclude(group = "org.slf4j")
+    }
     compileOnly(libs.bundles.adventure.paper)
     compileOnly(libs.paper.api)
     // Provided by the BetterModel plugin at runtime, so it is never shaded

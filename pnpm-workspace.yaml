@@ -4,3 +4,5 @@ packages:
   - tools/*
 allowBuilds:
   '@pinggy/pinggy': true
+  # Its binary comes from an optional dependency, so the install script is not needed
+  esbuild: false

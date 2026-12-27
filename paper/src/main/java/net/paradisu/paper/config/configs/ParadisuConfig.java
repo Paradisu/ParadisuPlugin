@@ -76,6 +76,24 @@ public final class ParadisuConfig {
         @Comment("Distance in blocks within which players are sent a model")
         @Setting("view-distance")
         private double viewDistance = 48;
+
+        @Setting("preview")
+        private Preview preview = new Preview();
+
+        @Getter
+        @ConfigSerializable
+        public static final class Preview {
+            @Comment("Lets Blockbench preview models. Players need paradisu.animation.preview")
+            @Setting("enabled")
+            private boolean enabled = false;
+
+            @Comment("Keep this on 127.0.0.1 and put a TLS reverse proxy in front for remote artists")
+            @Setting("bind")
+            private String bind = "127.0.0.1";
+
+            @Setting("port")
+            private int port = 8765;
+        }
     }
 
     @Getter

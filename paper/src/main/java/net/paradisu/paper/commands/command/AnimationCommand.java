@@ -20,12 +20,14 @@ package net.paradisu.paper.commands.command;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.JoinConfiguration;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.paradisu.core.animation.TriggerSpec;
 import net.paradisu.core.locale.Messages;
 import net.paradisu.paper.ParadisuPaper;
 import net.paradisu.paper.animation.AnimationService;
+import net.paradisu.paper.animation.preview.PreviewServer;
 import net.paradisu.paper.commands.AbstractPaperCommand;
 import net.paradisu.paper.config.configs.MessagesConfig.Commands.Animation;
 import org.bukkit.Bukkit;
@@ -141,6 +143,11 @@ public class AnimationCommand extends AbstractPaperCommand {
                         StringParser.greedyStringParser(),
                         Description.of(text.triggers().helpArgs().get(1)))
                 .handler(this::triggers));
+
+        this.commandManager.command(root.literal("pair")
+                .permission(PreviewServer.PERMISSION)
+                .commandDescription(Description.of(text.pair().helpMsg()))
+                .handler(this::pair));
 
         this.commandManager.command(root.literal("list")
                 .permission("paradisu.animation.list")
@@ -288,6 +295,22 @@ public class AnimationCommand extends AbstractPaperCommand {
                     };
             Messages.sendPrefixed(sender, message, Placeholder.unparsed("name", name));
         });
+    }
+
+    private void pair(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.sender().getSender();
+        var output = paradisu.messagesConfig().commands().animation().pair().output();
+        if (!(sender instanceof Player player)) {
+            Messages.sendPrefixed(sender, output.get(1));
+            return;
+        }
+        if (!this.paradisu.previewServer().running()) {
+            Messages.sendPrefixed(sender, output.get(2));
+            return;
+        }
+        String code = this.paradisu.previewServer().createCode(player);
+        Component clickable = Component.text(code).clickEvent(ClickEvent.copyToClipboard(code));
+        Messages.sendPrefixed(sender, output.get(0), Placeholder.component("code", clickable));
     }
 
     private void list(CommandContext<CommandSourceStack> context) {

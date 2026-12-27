@@ -36,6 +36,17 @@ dev restart --no-input lobby
 dev console lobby --send "animation place demo pf_cube world 0 60 0"
 ```
 
+To preview from Blockbench, enable previews on `lobby` only (the backends cannot share the port). Make a personal copy of the config for it and add the setting:
+
+```bash
+mkdir -p .mcdevtools/templates.local/servers/lobby/plugins/ParadisuPlugin
+cp .mcdevtools/templates/paper-common/plugins/ParadisuPlugin/paradisu.yml .mcdevtools/templates.local/servers/lobby/plugins/ParadisuPlugin/
+printf 'animations:\n  preview:\n    enabled: true\n' >> .mcdevtools/templates.local/servers/lobby/plugins/ParadisuPlugin/paradisu.yml
+dev restart --no-input lobby
+```
+
+This copy takes the place of the one above for `lobby`: if you also set a `bundle`, put `bundle:` and `preview:` under the same `animations:` key in it. Then give yourself `paradisu.animation.preview` (`lp user <name> permission set ...`) and pair ([plugin guide](../tools/blockbench-plugin/README.md)) with `ws://127.0.0.1:8765`. From a dev container, Blockbench on your computer needs port 8765 forwarded (the *Ports* panel in VS Code).
+
 ## The Paradisu extension
 
 [`extensions/paradisu`](extensions/paradisu/src/index.ts) adds, on top of mcdevtools:

@@ -26,6 +26,7 @@ import net.paradisu.core.animation.EntryTracker;
 import net.paradisu.core.animation.TriggerGate;
 import net.paradisu.core.animation.TriggerSpec;
 import net.paradisu.core.animation.ViewTracker;
+import net.paradisu.core.animation.preview.PreviewModel;
 import net.paradisu.paper.ParadisuPaper;
 import net.paradisu.paper.animation.api.AnimatedInstance;
 import net.paradisu.paper.animation.api.AnimationApi;
@@ -33,7 +34,9 @@ import net.paradisu.paper.animation.api.AnimationAudience;
 import net.paradisu.paper.animation.api.AudienceSelector;
 import net.paradisu.paper.animation.api.FrameListener;
 import net.paradisu.paper.animation.api.ModelBackend;
+import net.paradisu.paper.animation.api.ModelCompileException;
 import net.paradisu.paper.animation.api.ModelHandle;
+import net.paradisu.paper.animation.api.ModelSource;
 import net.paradisu.paper.animation.api.PlayOptions;
 import net.paradisu.paper.animation.api.PlayerSnapshot;
 import net.paradisu.paper.animation.api.TriggerSource;
@@ -66,6 +69,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -103,6 +107,8 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         private final Placement placement;
         /** Null for placements, which follow their selector instead. */
         private final @Nullable AnimationAudience audience;
+        /** The model of a preview, which the catalog does not have. */
+        private final ModelCatalog.@Nullable Entry fixed;
         /** Shared animations started by hand, which survive a change of the model. */
         private final Set<String> playing = new HashSet<>();
         /** Animations played for one player. */
@@ -120,6 +126,12 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         private boolean entitiesShown;
 
         private Instance(Placement placement, @Nullable AnimationAudience audience) {
+            this(placement, audience, null);
+        }
+
+        private Instance(
+                Placement placement, @Nullable AnimationAudience audience, ModelCatalog.@Nullable Entry fixed) {
+            this.fixed = fixed;
             this.placement = placement;
             this.audience = audience;
         }
@@ -264,6 +276,43 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
                 target.viewers.stream()
                         .filter(viewer -> audience.includes(viewer.getUniqueId()))
                         .forEach(viewer -> playFor(target, clip, viewer, false));
+            }
+        });
+    }
+
+    /**
+     * Compiles a model without adding it to the catalog, so that only the caller can spawn it.
+     *
+     * @param namespace the resource pack namespace holding its item models
+     */
+    public CompletableFuture<ModelCatalog.Entry> compilePreview(PreviewModel model, String namespace) {
+        return CompletableFuture.supplyAsync(
+                () -> {
+                    try {
+                        var compiled = this.backend.compile(new ModelSource(model.name(), model.bbmodel()), namespace);
+                        return new ModelCatalog.Entry(model.packHash(), "", compiled, model.data());
+                    } catch (ModelCompileException e) {
+                        throw new CompletionException(e);
+                    }
+                },
+                this.loader);
+    }
+
+    /** Spawns a model compiled by {@link #compilePreview}, visible to one player. */
+    public AnimatedInstance preview(ModelCatalog.Entry entry, Location at, Player viewer) {
+        Placement placement =
+                new Placement("preview/" + UUID.randomUUID(), entry.model().name(), at.clone(), "all", null);
+        Instance instance = new Instance(placement, AnimationAudience.of(List.of(viewer)), entry);
+        execute(() -> add(instance));
+        return instance;
+    }
+
+    /** Stops a shared animation of an instance. */
+    public void stop(AnimatedInstance instance, String clip) {
+        execute(() -> {
+            Instance target = this.instances.get(instance.name());
+            if (target != null && hasClip(target, clip)) {
+                target.handle.stop(clip, null);
             }
         });
     }
@@ -649,7 +698,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         this.views.viewDistance(viewDistance);
         ModelCatalog.Diff diff = this.catalog.publish(models);
         for (Instance instance : this.instances.values()) {
-            if (this.catalog.get(instance.model()) != instance.entry) {
+            if (instance.fixed == null && this.catalog.get(instance.model()) != instance.entry) {
                 // Whoever saw the old model gets the new one with the next snapshot
                 despawn(instance);
                 spawnModel(instance);
@@ -678,7 +727,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
     }
 
     private void spawnModel(Instance instance) {
-        instance.entry = this.catalog.get(instance.model());
+        instance.entry = instance.fixed != null ? instance.fixed : this.catalog.get(instance.model());
         if (instance.entry == null) {
             return;
         }
