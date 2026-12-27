@@ -36,3 +36,11 @@ setup = ["lp user {player} permission set paradisu.animation.preview true"]
 steps = ["Add a trigger and a text in the panel, save, close the model and open it again", "Untick Live and walk up to the model", "Close Blockbench"]
 expect = "The trigger and text survive reopening, the trigger works with Live off, problems are readable, and closing Blockbench removes the preview"
 cleanup = ["lp user {player} permission unset paradisu.animation.preview"]
+
+[[tests]]
+id = "authoring"
+title = "Texts and audiences can be made on the Effects timeline"
+setup = ["lp user {player} permission set paradisu.animation.preview true"]
+steps = ["With the plugin loaded, open pf_demo and switch to Animate: the Effects track has a Paradisu text row", "Add a keyframe to it, enter a text and 1 second, then send the model and scrub across it", "Select the bell keyframe, set its audience to permission:nobody.has.this and play", "Save, close the model and open it again"]
+expect = "The text shows in Blockbench and in game during the same second. The bell falls silent. The text and the audience are still there after reopening"
+cleanup = ["lp user {player} permission unset paradisu.animation.preview"]

@@ -4,7 +4,9 @@
  * file, `dist/paradisu.js`, whose name must match the plugin id.
  */
 import { PreviewClient, type Paired, type Reply } from './client.ts';
+import { registerAuthoring } from './authoring.ts';
 import { LiveFollower, type TimelineNow } from './live.ts';
+import { marksAt, Overlay } from './overlay.ts';
 import { preparePreview } from './preview.ts';
 import { PackServer } from './server.ts';
 
@@ -22,6 +24,8 @@ const MAX_RETRY_DELAY = 10_000;
 
 const client = new PreviewClient();
 const actions: Action[] = [];
+const overlay = new Overlay();
+let unregisterAuthoring: (() => void) | undefined;
 let panel: Panel | undefined;
 let server: PackServer | undefined;
 let port = 0;
@@ -135,6 +139,14 @@ function follow(): void {
   if (view.live && client.connected) follower.update();
 }
 
+/** Draws the texts and particles of this moment over the model. */
+function drawMarks(): void {
+  if (!Project || !Modes.animate) return overlay.clear();
+  const effects = animations().selected?.animators?.effects;
+  const keyframes = effects ? Object.values(effects).flatMap(channel => (Array.isArray(channel) ? channel : [])) : [];
+  overlay.draw(marksAt(Timeline.time, keyframes, data().textDisplays));
+}
+
 function setLive(live: boolean): void {
   view.live = live;
   if (live) follow();
@@ -240,6 +252,7 @@ function change(edit: (data: ModelData) => void): void {
   Project.paradisu = next;
   Project.saved = false;
   refresh();
+  drawMarks();
   sendSoon();
 }
 
@@ -371,12 +384,24 @@ const onSaved = ({ saved }: { saved: boolean }) => {
 };
 /** Edits of animations are sent as they are made. Texture and shape edits wait for a save: the client reloads a pack. */
 const onEdit = ({ aspects }: { aspects?: EditAspects }) => {
-  if (aspects?.keyframes || aspects?.animations) sendSoon();
+  if (aspects?.keyframes || aspects?.animations) {
+    drawMarks();
+    sendSoon();
+  }
 };
 const onUndo = ({ entry }: { entry?: { before?: { aspects?: EditAspects } } }) => onEdit({ aspects: entry?.before?.aspects });
-const onTimeline = () => follow();
+const onTimeline = () => {
+  drawMarks();
+  follow();
+};
 
-const TIMELINE_EVENTS: TimelineEvent[] = ['timeline_play', 'timeline_pause', 'display_animation_frame', 'select_animation'];
+const TIMELINE_EVENTS: TimelineEvent[] = [
+  'timeline_play',
+  'timeline_pause',
+  'display_animation_frame',
+  'select_animation',
+  'select_mode',
+];
 
 function action(id: string, name: string, icon: string, click: () => void): void {
   const created = new Action(`paradisu_${id}`, { name: `Paradisu: ${name}`, icon, click });
@@ -446,10 +471,11 @@ BBPlugin.register('paradisu', {
   author: 'Paradisu',
   description: 'Preview animated models on the Paradisu server',
   icon: 'movie',
-  version: '0.2.0',
+  version: '0.3.0',
   variant: 'desktop',
   min_version: '5.0.0',
   onload() {
+    unregisterAuthoring = registerAuthoring();
     client.onStatus = status => say(status === 'loading' ? 'Your client is loading the pack…' : `Pack ${status}`);
     client.onClose = disconnected;
     client.onError = message => (view.status = message);
@@ -481,6 +507,8 @@ BBPlugin.register('paradisu', {
     Blockbench.removeListener('undo', onUndo);
     Blockbench.removeListener('redo', onUndo);
     TIMELINE_EVENTS.forEach(event => Blockbench.removeListener(event, onTimeline));
+    overlay.clear();
+    unregisterAuthoring?.();
     panel?.delete();
     panel = undefined;
     actions.splice(0).forEach(a => a.delete());

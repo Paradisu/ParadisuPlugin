@@ -16,6 +16,7 @@ import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
 import org.geysermc.mcprotocollib.protocol.packet.common.clientbound.ClientboundResourcePackPushPacket;
 import org.geysermc.mcprotocollib.protocol.packet.common.serverbound.ServerboundResourcePackPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.ClientboundAddEntityPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.ClientboundRemoveEntitiesPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.ClientboundSetEntityDataPacket;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -28,6 +29,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -200,6 +203,10 @@ class PreviewTest {
     }
 
     private static void update(Blockbench blockbench, double degrees, String sound) throws IOException {
+        update(blockbench, degrees, animation(sound), PACK_HASH);
+    }
+
+    private static void update(Blockbench blockbench, double degrees, String data, String packHash) throws IOException {
         JsonObject root = JsonParser.parseString(Files.readString(
                         Path.of("..", "tools", "animation-format", "test", "fixtures", "pf_animated.bbmodel")))
                 .getAsJsonObject();
@@ -221,8 +228,8 @@ class PreviewTest {
         message.addProperty("type", "model.update");
         message.addProperty("name", "it_preview");
         message.addProperty("model", model);
-        message.addProperty("data", animation(sound));
-        message.addProperty("packHash", PACK_HASH);
+        message.addProperty("data", data);
+        message.addProperty("packHash", packHash);
         message.addProperty("path", "abcdefgh12345678");
         message.addProperty("port", 4321);
         blockbench.socket.sendText(message.toString(), true).join();
@@ -296,6 +303,93 @@ class PreviewTest {
 
     private static long packs(Bot bot, long mark) {
         return count(bot, mark, p -> p instanceof ClientboundResourcePackPushPacket);
+    }
+
+    private static long heard(Bot bot, long mark, String sound) {
+        return count(
+                bot,
+                mark,
+                p -> p.getClass().getSimpleName().equals("ClientboundSoundPacket")
+                        && p.toString().contains(sound));
+    }
+
+    /** The text displays shown to a bot since the mark and not taken away again. */
+    private static Set<Integer> texts(Bot bot, long mark) {
+        Set<Integer> shown = new HashSet<>();
+        for (var entry : bot.packets().since(mark)) {
+            if (!entry.inbound()) {
+                continue;
+            }
+            if (entry.packet() instanceof ClientboundAddEntityPacket add && add.getType() == EntityType.TEXT_DISPLAY) {
+                shown.add(add.getEntityId());
+            } else if (entry.packet() instanceof ClientboundRemoveEntitiesPacket remove) {
+                for (int id : remove.getEntityIds()) {
+                    shown.remove(id);
+                }
+            }
+        }
+        return shown;
+    }
+
+    /** Pairs and previews a model with the given effects and texts, its pack loaded. */
+    private static void show(Bot artist, Blockbench blockbench, String data) throws IOException {
+        blockbench.send("pair", "code", pairingCode(artist));
+        blockbench.next("ok");
+        long mark = artist.packets().mark();
+        update(blockbench, 80, data, PACK_HASH);
+        blockbench.next("pack.status");
+        var push = artist.awaitPacket(ClientboundResourcePackPushPacket.class, p -> true, Duration.ofSeconds(10), mark);
+        artist.send(new ServerboundResourcePackPacket(push.getId(), ResourcePackStatus.SUCCESSFULLY_LOADED));
+        blockbench.next("pack.status");
+        blockbench.next("ok");
+    }
+
+    @Test
+    void textsFollowTheTimelineAndAudiencesAreKept(Network network, Bots bots) throws IOException {
+        Bot artist = join(bots, network, "itArtist");
+        String vip = "permission:paradisu.it.vip";
+        String data = """
+                {"bones": {"screen": 1}, "animations": {"open": {"length": 2, "loop": "once",
+                  "effects": [
+                    {"tick": 0, "type": "sound", "id": "paradisu:it.everyone"},
+                    {"tick": 0, "type": "sound", "id": "paradisu:it.vip", "audience": "%1$s"}],
+                  "texts": [
+                    {"start": 20, "end": 30, "text": "middle"},
+                    {"start": 0, "end": 40, "text": "vip", "audience": "%1$s"}]}}}
+                """.formatted(vip);
+        try (Blockbench blockbench = new Blockbench()) {
+            long mark = artist.packets().mark();
+            show(artist, blockbench, data);
+            blockbench.state(1, "open", 0, false);
+            pause(1000);
+            assertEquals(0, texts(artist, mark).size(), "before its time, and not for this player");
+
+            blockbench.state(2, "open", 1.25, false);
+            pause(700);
+            assertEquals(1, texts(artist, mark).size(), "seeked into the middle");
+            blockbench.state(3, "open", 1.75, false);
+            pause(700);
+            assertEquals(0, texts(artist, mark).size(), "seeked past it");
+            assertEquals(0, heard(artist, mark, "paradisu:it."), "seeking is silent");
+
+            blockbench.state(4, "open", 0, false);
+            pause(300);
+            blockbench.state(5, "open", 0, true);
+            pause(1200);
+            assertEquals(1, texts(artist, mark).size(), "played into its time");
+            pause(1500);
+            assertEquals(0, texts(artist, mark).size(), "and out of it");
+            assertEquals(1, heard(artist, mark, "paradisu:it.everyone"));
+            assertEquals(0, heard(artist, mark, "paradisu:it.vip"), "not for this player");
+
+            network.instance("lobby").console("lp user itArtist permission set paradisu.it.vip true");
+            pause(1000);
+            long allowed = artist.packets().mark();
+            blockbench.state(6, "open", 0, true);
+            pause(700);
+            assertEquals(1, heard(artist, allowed, "paradisu:it.vip"), "sound once allowed");
+            assertEquals(1, texts(artist, allowed).size(), "text once allowed");
+        }
     }
 
     /** The lobby has previews on, and gives everyone the permission unless it is set to false. */

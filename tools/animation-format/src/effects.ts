@@ -1,8 +1,23 @@
 /** Splits effects out of the model: the server reads them from `animation.json`, not from the model. */
-import type { AnimationData, BBModel, EffectKeyframe, Issue } from './types.ts';
+import type { AnimationData, BBDataPoint, BBModel, EffectKeyframe, Issue, TextKeyframe } from './types.ts';
 
-export const FORMAT_VERSION = 2;
+export const FORMAT_VERSION = 3;
+/** The channel of the effects track which the Paradisu Blockbench plugin adds. */
+export const TEXT_CHANNEL = 'paradisu_text';
+/** How long a text keyframe without a length is shown, in seconds. */
+export const TEXT_SECONDS = 2;
 const RESOURCE_ID = /^([a-z0-9_.-]+:)?[a-z0-9_./-]+$/;
+const AUDIENCE = /^(permission:[A-Za-z0-9_.*-]+|[a-z0-9_.-]+)$/;
+
+/** The `audience` entry of an effect or text, left out when everyone is meant. */
+function audience(point: BBDataPoint, at: string, issues: Issue[]): { audience?: string } {
+  const value = String(point.paradisu_audience ?? '').trim();
+  if (!value || value === 'all') return {};
+  if (!AUDIENCE.test(value)) {
+    issues.push({ severity: 'error', message: `${at}: "${value}" is not an audience (all, trigger or permission:<node>)` });
+  }
+  return { audience: value };
+}
 
 export interface EffectOptions {
   /** Custom sound ids from the pack (`namespace:name`). When given, unknown custom sounds are errors. */
@@ -19,6 +34,7 @@ export function extractEffects(model: BBModel, options: EffectOptions, issues: I
   };
   const animations = (model.animations ?? []).map(animation => {
     const effects: EffectKeyframe[] = [];
+    const texts: TextKeyframe[] = [];
     const animators: NonNullable<typeof animation.animators> = {};
     let offGrid = false;
     for (const [id, animator] of Object.entries(animation.animators ?? {})) {
@@ -30,6 +46,30 @@ export function extractEffects(model: BBModel, options: EffectOptions, issues: I
         continue;
       }
       for (const keyframe of animator.keyframes ?? []) {
+        if (keyframe.channel === TEXT_CHANNEL) {
+          const start = Math.round(keyframe.time * 20);
+          for (const point of keyframe.data_points ?? []) {
+            const text = String(point.paradisu_text ?? '').trim();
+            if (!text) continue;
+            const seconds = Number(point.paradisu_seconds ?? TEXT_SECONDS);
+            const height = Number(point.paradisu_height ?? 0);
+            const at = `Animation \`${animation.name}\` at ${keyframe.time}s`;
+            if (!(Math.round(seconds * 20) > 0) || !Number.isFinite(height)) {
+              issues.push({ severity: 'error', message: `${at}: a text needs a length above 0 and a height that is a number` });
+              continue;
+            }
+            const bone = String(point.paradisu_bone ?? '').trim();
+            texts.push({
+              start,
+              end: start + Math.round(seconds * 20),
+              text,
+              ...(bone ? { locator: bone } : {}),
+              ...(height ? { offset: [0, height, 0] } : {}),
+              ...audience(point, at, issues),
+            });
+          }
+          continue;
+        }
         if (keyframe.channel !== 'sound' && keyframe.channel !== 'particle') {
           issues.push({
             severity: 'warning',
@@ -54,6 +94,7 @@ export function extractEffects(model: BBModel, options: EffectOptions, issues: I
             type: keyframe.channel,
             id: full,
             ...(point.locator ? { locator: point.locator } : {}),
+            ...audience(point, at, issues),
           });
         }
       }
@@ -65,7 +106,8 @@ export function extractEffects(model: BBModel, options: EffectOptions, issues: I
       });
     }
     effects.sort((a, b) => a.tick - b.tick || a.type.localeCompare(b.type) || a.id.localeCompare(b.id));
-    data.animations[animation.name] = { length: animation.length ?? 0, loop: animation.loop ?? 'once', effects };
+    texts.sort((a, b) => a.start - b.start || a.text.localeCompare(b.text));
+    data.animations[animation.name] = { length: animation.length ?? 0, loop: animation.loop ?? 'once', effects, texts };
     return animation.animators ? { ...animation, animators } : animation;
   });
   const { paradisu: _, ...rest } = model;

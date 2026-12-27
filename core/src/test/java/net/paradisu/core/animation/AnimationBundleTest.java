@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AnimationBundleTest {
     private static final String MANIFEST =
-            "{\"formatVersion\":2,\"models\":{\"cube\":{\"packHash\":\"p\",\"dataHash\":\"d\"}}}";
+            "{\"formatVersion\":3,\"models\":{\"cube\":{\"packHash\":\"p\",\"dataHash\":\"d\"}}}";
 
     private static byte[] zip(String manifest, String... paths) throws IOException {
         Map<String, String> files = new LinkedHashMap<>();

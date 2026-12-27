@@ -93,6 +93,13 @@ test('the plugin follows the timeline, sends edits and reconnects', async () => 
     Project: { uuid: 'p1', name: 'pf_animated', save_path: '/models/pf_animated.bbmodel', export_path: '', saved: true },
     Animation: { all: [animation], selected: animation },
     Group: { all: [] },
+    Property: class {
+      delete() {}
+    },
+    KeyframeDataPoint: {},
+    EffectAnimator: { addChannel() {}, prototype: { channels: {} } },
+    Vue: { set: (target: any, key: string, value: unknown) => (target[key] = value) },
+    Modes: { animate: false },
     Timeline,
     BarItems: {},
     localStorage: { getItem: (key: string) => store[key] ?? null, setItem: (key: string, value: string) => (store[key] = value) },

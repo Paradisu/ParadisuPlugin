@@ -95,6 +95,16 @@ public final class PoseStream {
         }
     }
 
+    /** @return where an animation is, in ticks, or -1 if it is not playing */
+    public float position(String clip) {
+        for (Playhead playhead : this.playheads) {
+            if (playhead.clip().name().equals(clip) && !playhead.finished()) {
+                return playhead.position();
+            }
+        }
+        return -1;
+    }
+
     /** Whether nothing is playing. */
     public boolean idle() {
         return this.playheads.isEmpty();

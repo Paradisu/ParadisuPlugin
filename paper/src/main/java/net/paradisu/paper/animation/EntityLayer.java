@@ -42,8 +42,8 @@ final class EntityLayer {
     /** A clickable box for a trigger. */
     record Box(int trigger, Location at, float width, float height) {}
 
-    /** A line of text. */
-    record Label(Location at, Component text) {}
+    /** A line of text, and who of the viewers sees it now. */
+    record Label(Location at, Component text, Set<Player> viewers) {}
 
     /** What the entities of an instance should be like. */
     record State(String instance, List<Box> boxes, List<Label> labels, Set<Player> viewers) {}
@@ -53,7 +53,8 @@ final class EntityLayer {
 
     private static final class Spawned {
         private final List<Entity> entities = new ArrayList<>();
-        private Set<Player> viewers = Set.of();
+        /** Who each entity is shown to. */
+        private final List<Set<Player>> viewers = new ArrayList<>();
     }
 
     private final ParadisuPaper paradisu;
@@ -82,24 +83,33 @@ final class EntityLayer {
                 return;
             }
         }
-        for (int i = 0; i < state.labels().size(); i++) {
-            Entity entity = spawned.entities.get(state.boxes().size() + i);
-            Location at = state.labels().get(i).at();
-            if (!entity.getLocation().equals(at)) {
-                entity.teleport(at);
+        for (int i = 0; i < spawned.entities.size(); i++) {
+            Entity entity = spawned.entities.get(i);
+            Set<Player> wanted = state.viewers();
+            if (i >= state.boxes().size()) {
+                Label label = state.labels().get(i - state.boxes().size());
+                wanted = label.viewers();
+                if (!entity.getLocation().equals(label.at())) {
+                    entity.teleport(label.at());
+                }
+                // A preview's texts are edited while they show
+                TextDisplay text = (TextDisplay) entity;
+                if (!label.text().equals(text.text())) {
+                    text.text(label.text());
+                }
             }
-        }
-        for (Player viewer : spawned.viewers) {
-            if (!state.viewers().contains(viewer) && viewer.isOnline()) {
-                spawned.entities.forEach(entity -> viewer.hideEntity(this.paradisu, entity));
+            for (Player viewer : spawned.viewers.get(i)) {
+                if (!wanted.contains(viewer) && viewer.isOnline()) {
+                    viewer.hideEntity(this.paradisu, entity);
+                }
             }
-        }
-        for (Player viewer : state.viewers()) {
-            if (viewer.isOnline()) {
-                spawned.entities.forEach(entity -> viewer.showEntity(this.paradisu, entity));
+            for (Player viewer : wanted) {
+                if (viewer.isOnline()) {
+                    viewer.showEntity(this.paradisu, entity);
+                }
             }
+            spawned.viewers.set(i, wanted);
         }
-        spawned.viewers = state.viewers();
     }
 
     void remove(String instance) {
@@ -125,6 +135,7 @@ final class EntityLayer {
                 return false;
             }
             spawned.entities.add(entity);
+            spawned.viewers.add(Set.of());
             this.targets.put(entity.getUniqueId(), new Target(state.instance(), box.trigger()));
         }
         for (Label label : state.labels()) {
@@ -138,6 +149,7 @@ final class EntityLayer {
                 return false;
             }
             spawned.entities.add(entity);
+            spawned.viewers.add(Set.of());
         }
         return true;
     }
@@ -158,6 +170,6 @@ final class EntityLayer {
             entity.remove();
         });
         spawned.entities.clear();
-        spawned.viewers = Set.of();
+        spawned.viewers.clear();
     }
 }

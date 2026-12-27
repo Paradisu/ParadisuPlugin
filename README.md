@@ -52,7 +52,7 @@ Animated models draw with packets made for one Minecraft version. On a server ru
   - Changes apply on every server immediately
 - Network-wide inventory, armor, off-hand and ender chest persistence, loaded on join and saved on quit, scoped by a configurable *inventory context*
 - Server session tracking
-- Animated Blockbench models (early): [placed models](#animated-models) from a [model bundle](tools/animation-format/README.md), sent only to players nearby, with sounds, particles and text, started by looping, proximity or click triggers. The server does not yet send the resource pack placed models need. Artists can [preview](#previewing-from-blockbench) a model from Blockbench
+- Animated Blockbench models (early): [placed models](#animated-models) from a [model bundle](tools/animation-format/README.md), sent only to players nearby, with sounds, particles and text (which can be timed and limited to some players), started by looping, proximity or click triggers. The server does not yet send the resource pack placed models need. Artists can [preview](#previewing-from-blockbench) a model from Blockbench
 - `/paradisu` (`about`, `reload`, `warp`)
 
 **General**

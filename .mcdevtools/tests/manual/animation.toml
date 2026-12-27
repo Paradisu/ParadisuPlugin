@@ -22,10 +22,10 @@ cleanup = ["animation remove manualtest"]
 
 [[tests]]
 id = "effects"
-title = "Its sound and particle are on time"
+title = "Its sound, particle and timed text are on time"
 setup = ["animation place manualtest pf_demo world 7.5 56 90.5", "tp {player} 7.5 56 86.5 0 25"]
 steps = ["Turn your sound on and watch for three turns"]
-expect = "A bell each time the rod starts a turn, and a flame at the block half a turn later"
+expect = "A bell each time the rod starts a turn. Half a turn later a flame at the block, and a green \"Flame!\" above it for one second"
 cleanup = ["animation remove manualtest"]
 
 [[tests]]

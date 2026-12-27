@@ -187,6 +187,11 @@ public final class DisplayInstance implements ModelInstance {
         return this.own.containsKey(player.getUniqueId());
     }
 
+    /** @return where an animation is for a viewer, in ticks, or -1 if they do not see it playing */
+    public float position(String clip, Player viewer) {
+        return stream(viewer).position(clip);
+    }
+
     @Override
     public void swap(BakedModel model) {
         boolean sameBones = sameBones(this.shared.model(), model);

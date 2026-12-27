@@ -43,8 +43,21 @@ public record AnimationData(
      * @param lengthTicks how long one run takes
      * @param looping whether it starts over
      * @param effects sounds and particles
+     * @param texts text shown during parts of it
      */
-    public record Clip(int lengthTicks, boolean looping, EffectTimeline effects) {}
+    public record Clip(int lengthTicks, boolean looping, EffectTimeline effects, List<TimedText> texts) {}
+
+    /**
+     * @param start the tick it appears in
+     * @param end the tick it is gone in
+     * @param audience who sees it of those watching, or null for all of them
+     */
+    public record TimedText(int start, int end, Text text, String audience) {
+        /** Whether it shows at a position of its animation, in ticks. */
+        public boolean shownAt(float position) {
+            return position >= this.start && position < this.end;
+        }
+    }
 
     /**
      * @param text MiniMessage
@@ -77,20 +90,25 @@ public record AnimationData(
                             effect.get("tick").getAsInt(),
                             effect.get("type").getAsString(),
                             effect.get("id").getAsString(),
-                            effect.has("locator") ? effect.get("locator").getAsString() : null));
+                            optional(effect, "locator"),
+                            optional(effect, "audience")));
                 }
-                clips.put(entry.getKey(), new Clip(length, looping, EffectTimeline.of(effects, length)));
+                List<TimedText> timed = new ArrayList<>();
+                for (JsonElement element : array(clip, "texts")) {
+                    JsonObject text = element.getAsJsonObject();
+                    timed.add(new TimedText(
+                            text.get("start").getAsInt(),
+                            text.get("end").getAsInt(),
+                            text(text),
+                            optional(text, "audience")));
+                }
+                clips.put(
+                        entry.getKey(),
+                        new Clip(length, looping, EffectTimeline.of(effects, length), List.copyOf(timed)));
             }
             List<Text> texts = new ArrayList<>();
             for (JsonElement element : array(root, "textDisplays")) {
-                JsonObject text = element.getAsJsonObject();
-                JsonArray offset = array(text, "offset");
-                texts.add(new Text(
-                        text.get("text").getAsString(),
-                        text.has("locator") ? text.get("locator").getAsString() : null,
-                        offset.isEmpty() ? 0 : offset.get(0).getAsDouble(),
-                        offset.isEmpty() ? 0 : offset.get(1).getAsDouble(),
-                        offset.isEmpty() ? 0 : offset.get(2).getAsDouble()));
+                texts.add(text(element.getAsJsonObject()));
             }
             Map<String, Float> bones = new HashMap<>();
             for (var entry : object(root, "bones").entrySet()) {
@@ -104,6 +122,20 @@ public record AnimationData(
         } catch (RuntimeException e) {
             throw new IOException("Broken animation.json: " + e.getMessage(), e);
         }
+    }
+
+    private static Text text(JsonObject text) {
+        JsonArray offset = array(text, "offset");
+        return new Text(
+                text.get("text").getAsString(),
+                optional(text, "locator"),
+                offset.isEmpty() ? 0 : offset.get(0).getAsDouble(),
+                offset.isEmpty() ? 0 : offset.get(1).getAsDouble(),
+                offset.isEmpty() ? 0 : offset.get(2).getAsDouble());
+    }
+
+    private static String optional(JsonObject object, String key) {
+        return object.has(key) ? object.get(key).getAsString() : null;
     }
 
     private static JsonObject object(JsonObject parent, String key) {

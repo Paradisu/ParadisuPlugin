@@ -24,5 +24,6 @@ package net.paradisu.core.animation;
  * @param type {@code sound} or {@code particle}
  * @param id the Minecraft id
  * @param locator the bone it happens at, or null for the model's position
+ * @param audience who gets it of those watching, as a trigger's audience, or null for all of them
  */
-public record EffectSpec(int tick, String type, String id, String locator) {}
+public record EffectSpec(int tick, String type, String id, String locator, String audience) {}

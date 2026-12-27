@@ -44,6 +44,7 @@ public record PreviewModel(String name, byte[] bbmodel, AnimationData data, Stri
     static final int MAX_KEYFRAMES = 20_000;
     static final int MAX_EFFECTS_PER_SECOND = 40;
     static final int MAX_TEXTS = 16;
+    static final int MAX_TIMED_TEXTS = 64;
 
     private static final Pattern NAME = Pattern.compile("[a-z0-9_.]{1,64}");
     private static final Pattern SHA1 = Pattern.compile("[0-9a-f]{40}");
@@ -97,6 +98,12 @@ public record PreviewModel(String name, byte[] bbmodel, AnimationData data, Stri
         }
         require(keyframes <= MAX_KEYFRAMES, "Over " + MAX_KEYFRAMES + " keyframes");
         require(data.texts().size() <= MAX_TEXTS, "Over " + MAX_TEXTS + " texts");
+        require(
+                data.clips().values().stream()
+                                .mapToInt(clip -> clip.texts().size())
+                                .sum()
+                        <= MAX_TIMED_TEXTS,
+                "Over " + MAX_TIMED_TEXTS + " text keyframes");
         data.clips().forEach((clipName, clip) -> {
             for (int tick = 0; tick <= clip.lengthTicks(); tick++) {
                 int inSecond = 0;

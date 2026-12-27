@@ -20,7 +20,21 @@ their form. `build` replaces `<pack dir>/assets/paradisu_models` and nothing els
 | Pack `assets/paradisu_models/textures/item/<model>/` | Textures, with `.mcmeta` for animated ones |
 | Bundle `manifest.json` | `formatVersion`, and per model a `packHash` (the client needs a new pack) and a `dataHash` |
 | Bundle `<model>/model.bbmodel` | The model without its effects track, which the server bakes |
-| Bundle `<model>/animation.json` | Sound and particle keyframes by tick, default triggers, text displays, and which bones have an item and at what scale |
+| Bundle `<model>/animation.json` | Per animation, sound and particle keyframes by tick and timed texts; default triggers, lasting texts, and which bones have an item and at what scale |
+
+## Effects and timed text
+
+Both live on an animation's effects track. Sound and particle keyframes are Blockbench's own. Timed text is on a channel named `paradisu_text`, which the Blockbench plugin adds. The plugin also adds these fields to a keyframe's data point:
+
+| Field | On | Meaning | Default |
+| --- | --- | --- | --- |
+| `paradisu_audience` | sound, particle, text | Who of those watching gets it: `all`, `trigger`, `permission:<node>` or a registered selector | `all` |
+| `paradisu_text` | text | MiniMessage | required |
+| `paradisu_seconds` | text | How long it shows | `2` |
+| `paradisu_bone` | text | The bone it is at | the model's position |
+| `paradisu_height` | text | Blocks above that | `0` |
+
+In `animation.json` they are `audience` on an effect, and `texts` (`start` and `end` in ticks, `text`, `locator`, `offset`, `audience`) on an animation.
 
 ## Triggers and text
 
@@ -44,7 +58,7 @@ A model carries defaults in the `paradisu` key of its `.bbmodel`, which the expo
 | `mode` | While the animation still runs: `restart`, `ignore` or `queue` | `restart` |
 | `radius`, `width`, `height` | Blocks | `5`, `1`, `2` |
 
-Text is MiniMessage. It stays at the model's position, or at a `locator` (a bone name), plus `offset` in blocks.
+Text in `textDisplays` is MiniMessage and shows as long as the model. It stays at the model's position, or at a `locator` (a bone name), plus `offset` in blocks.
 
 ## Not supported yet
 

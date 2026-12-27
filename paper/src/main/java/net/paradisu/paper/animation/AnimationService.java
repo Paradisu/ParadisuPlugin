@@ -68,6 +68,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -103,6 +104,9 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
 
     private record GateKey(TriggerKey trigger, @Nullable UUID player) {}
 
+    /** A playback: the animation, and the one player who sees it, or null for the shared one. */
+    private record Run(String clip, @Nullable UUID only) {}
+
     /** The playback a preview's timeline drives. */
     private record Control(String clip, Loop loop, Playback playback, boolean playing) {}
 
@@ -118,6 +122,12 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         private ModelCatalog.@Nullable Entry fixed;
         /** While set, only the timeline plays: looping and other triggers wait. */
         private @Nullable Control control;
+        /** The artist of a preview. */
+        private @Nullable UUID artist;
+        /** Who caused each playback, for the audience {@code trigger}. */
+        private final Map<Run, UUID> causes = new HashMap<>();
+        /** What the main thread was last asked to make of the entities. */
+        private EntityLayer.@Nullable State entities;
         /** Shared animations started by hand, which survive a change of the model. */
         private final Set<String> playing = new HashSet<>();
         /** Animations played for one player. */
@@ -209,6 +219,9 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         for (Instance instance : this.instances.values()) {
             if (instance.handle != null) {
                 guard(instance.handle::tick).run();
+                if (hasTimedTexts(instance)) {
+                    guard(() -> syncEntities(instance, true)).run();
+                }
             }
         }
     }
@@ -287,11 +300,11 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
                 return;
             }
             if (audience == AnimationAudience.all()) {
-                playShared(target, clip, options);
+                playShared(target, clip, options, null);
             } else {
                 target.viewers.stream()
                         .filter(viewer -> audience.includes(viewer.getUniqueId()))
-                        .forEach(viewer -> playFor(target, clip, viewer, options));
+                        .forEach(viewer -> playFor(target, clip, viewer, options, null));
             }
         });
     }
@@ -338,9 +351,11 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
             if (!before.triggers().equals(entry.data().triggers())) {
                 stopTriggers(target);
                 startTriggers(target);
-                refresh();
             }
+            // Effects and texts may name other permissions now
+            refresh();
             target.handle.flush();
+            syncEntities(target, false);
         });
     }
 
@@ -357,6 +372,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
                 follow(target, state);
             }
             target.handle.flush();
+            syncEntities(target, true);
         });
     }
 
@@ -369,8 +385,10 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
             stopAll(instance);
             var options = new PlayOptions(
                     state.speed(), 0, state.loop(), state.seconds(), !state.playing(), FrameListener.NONE);
-            Playback playback = instance.handle.play(
-                    state.clip(), options.withFrames(frames(instance, state.clip(), null, options)), null);
+            Run run = new Run(state.clip(), null);
+            instance.causes.put(run, instance.artist);
+            Playback playback =
+                    instance.handle.play(state.clip(), options.withFrames(frames(instance, run, options)), null);
             instance.control = new Control(state.clip(), state.loop(), playback, state.playing());
             return;
         }
@@ -419,6 +437,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
     public AnimatedInstance preview(ModelCatalog.Entry entry, Location at, Player viewer) {
         Placement placement = new Placement("preview/" + UUID.randomUUID(), entry.name(), at.clone(), "all", null);
         Instance instance = new Instance(placement, AnimationAudience.of(List.of(viewer)), entry);
+        instance.artist = viewer.getUniqueId();
         execute(() -> add(instance));
         return instance;
     }
@@ -464,7 +483,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
                 return Result.UNKNOWN_CLIP;
             }
             instance.playing.add(clip);
-            playShared(instance, clip, PlayOptions.DEFAULT);
+            playShared(instance, clip, PlayOptions.DEFAULT, null);
             return Result.OK;
         });
     }
@@ -622,7 +641,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         for (Instance instance : this.instances.values()) {
             instance.viewers = Set.copyOf(seen.getOrDefault(instance.name(), Set.of()));
             startLoops(instance);
-            syncEntities(instance);
+            syncEntities(instance, false);
         }
         for (var entry : this.proximity.update(viewers)) {
             Instance instance = this.instances.get(entry.key().instance());
@@ -668,7 +687,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
             }
             if (trigger.audience().equals("all")) {
                 if (instance.loopsStarted.add(trigger.clip())) {
-                    playShared(instance, trigger.clip(), LOOPED);
+                    playShared(instance, trigger.clip(), LOOPED, null);
                 }
                 continue;
             }
@@ -676,7 +695,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
                 Set<String> clips = instance.personal.getOrDefault(viewer.getUniqueId(), Set.of());
                 if (!clips.contains(trigger.clip())
                         && selected(trigger.audience(), viewer.getUniqueId(), viewer.getUniqueId())) {
-                    playFor(instance, trigger.clip(), viewer, LOOPED);
+                    playFor(instance, trigger.clip(), viewer, LOOPED, viewer.getUniqueId());
                 }
             }
         }
@@ -707,12 +726,12 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
                 return;
             }
             if (trigger.audience().equals("all")) {
-                playShared(instance, trigger.clip(), PlayOptions.DEFAULT);
+                playShared(instance, trigger.clip(), PlayOptions.DEFAULT, player);
                 return;
             }
             instance.viewers.stream()
                     .filter(viewer -> selected(trigger.audience(), viewer.getUniqueId(), player))
-                    .forEach(viewer -> playFor(instance, trigger.clip(), viewer, PlayOptions.DEFAULT));
+                    .forEach(viewer -> playFor(instance, trigger.clip(), viewer, PlayOptions.DEFAULT, player));
         };
         if (delay.getAsLong() == 0) {
             play.run();
@@ -725,22 +744,26 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         return instance.handle != null && instance.entry.model().clips().containsKey(clip);
     }
 
-    private void playShared(Instance instance, String clip, PlayOptions options) {
+    private void playShared(Instance instance, String clip, PlayOptions options, @Nullable UUID cause) {
+        Run run = new Run(clip, null);
+        instance.causes.put(run, cause);
         // Removed first, so that it starts from the beginning even while it runs
         instance.handle.stop(clip, null);
-        instance.handle.play(clip, options.withFrames(frames(instance, clip, null, options)), null);
+        instance.handle.play(clip, options.withFrames(frames(instance, run, options)), null);
     }
 
-    private void playFor(Instance instance, String clip, Player player, PlayOptions options) {
+    private void playFor(Instance instance, String clip, Player player, PlayOptions options, @Nullable UUID cause) {
+        Run run = new Run(clip, player.getUniqueId());
+        instance.causes.put(run, cause);
         instance.personal
                 .computeIfAbsent(player.getUniqueId(), id -> new HashSet<>())
                 .add(clip);
         instance.handle.stop(clip, player);
-        instance.handle.play(clip, options.withFrames(frames(instance, clip, player, options)), player);
+        instance.handle.play(clip, options.withFrames(frames(instance, run, options)), player);
     }
 
     /** Plays the sounds and particles of an animation as it runs, and tells the caller's listener. */
-    private FrameListener frames(Instance instance, String name, @Nullable Player only, PlayOptions options) {
+    private FrameListener frames(Instance instance, Run run, PlayOptions options) {
         DisplayInstance handle = instance.handle;
         Location origin = instance.placement.location();
         return (from, to) -> {
@@ -748,7 +771,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
             // Looked up each time: a preview's model changes while it plays
             AnimationData.Clip clip = instance.entry == null
                     ? null
-                    : instance.entry.data().clips().get(name);
+                    : instance.entry.data().clips().get(run.clip());
             if (clip == null || clip.effects().isEmpty()) {
                 return;
             }
@@ -756,7 +779,10 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
             for (int tick = from + 1; tick <= to; tick++) {
                 for (EffectSpec effect : clip.effects().at(tick, looping)) {
                     var recipients = instance.viewers.stream()
-                            .filter(viewer -> only == null ? !handle.hasOwn(viewer) : viewer.equals(only))
+                            .filter(viewer -> run.only() == null
+                                    ? !handle.hasOwn(viewer)
+                                    : viewer.getUniqueId().equals(run.only()))
+                            .filter(viewer -> allowed(instance, effect.audience(), viewer, run))
                             .toList();
                     Vector3f at = position(handle, origin, effect.locator());
                     EffectPlayer.play(effect, recipients, at.x, at.y, at.z);
@@ -771,8 +797,24 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         return offset == null ? at : at.add(offset);
     }
 
-    /** Brings the clickable boxes and texts of an instance up to date. */
-    private void syncEntities(Instance instance) {
+    /** Whether a viewer is among those an effect or text of a playback is for. */
+    private boolean allowed(Instance instance, @Nullable String audience, Player viewer, Run run) {
+        return audience == null || selected(audience, viewer.getUniqueId(), instance.causes.get(run));
+    }
+
+    private static boolean hasTimedTexts(Instance instance) {
+        return instance.entry != null
+                && instance.entry.data().clips().values().stream()
+                        .anyMatch(clip -> !clip.texts().isEmpty());
+    }
+
+    /**
+     * Brings the clickable boxes and texts of an instance up to date.
+     *
+     * @param onlyIfChanged leave the main thread alone if they should be as it was last told. Otherwise it is told
+     *     again, which also restores entities that an unload removed.
+     */
+    private void syncEntities(Instance instance, boolean onlyIfChanged) {
         List<EntityLayer.Box> boxes = new ArrayList<>();
         for (int i = 0; i < instance.triggers.size(); i++) {
             TriggerSpec trigger = instance.triggers.get(i);
@@ -783,22 +825,43 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         List<EntityLayer.Label> labels = new ArrayList<>();
         if (instance.entry != null) {
             for (AnimationData.Text text : instance.entry.data().texts()) {
-                Vector3f at = position(instance.handle, instance.placement.location(), text.locator());
-                Location location = instance.location();
-                location.set(at.x + text.x(), at.y + text.y(), at.z + text.z());
-                location.setYaw(0);
-                location.setPitch(0);
-                labels.add(new EntityLayer.Label(
-                        location, MiniMessage.miniMessage().deserialize(text.text())));
+                labels.add(label(instance, text, instance.viewers));
             }
+            // In a fixed order, so that each keeps its entity
+            new TreeMap<>(instance.entry.data().clips()).forEach((name, clip) -> {
+                for (AnimationData.TimedText timed : clip.texts()) {
+                    Set<Player> seeing = new HashSet<>();
+                    for (Player viewer : instance.viewers) {
+                        Run run = new Run(name, instance.handle.hasOwn(viewer) ? viewer.getUniqueId() : null);
+                        if (timed.shownAt(instance.handle.position(name, viewer))
+                                && allowed(instance, timed.audience(), viewer, run)) {
+                            seeing.add(viewer);
+                        }
+                    }
+                    labels.add(label(instance, timed.text(), seeing));
+                }
+            });
         }
         boolean nothing = (boxes.isEmpty() && labels.isEmpty()) || instance.viewers.isEmpty();
         if (nothing && !instance.entitiesShown) {
             return;
         }
-        instance.entitiesShown = !nothing;
         var state = new EntityLayer.State(instance.name(), boxes, labels, instance.viewers);
+        if (onlyIfChanged && state.equals(instance.entities)) {
+            return;
+        }
+        instance.entitiesShown = !nothing;
+        instance.entities = state;
         onMainThread(() -> this.entities.apply(state));
+    }
+
+    private static EntityLayer.Label label(Instance instance, AnimationData.Text text, Set<Player> viewers) {
+        Vector3f at = position(instance.handle, instance.placement.location(), text.locator());
+        Location location = instance.location();
+        location.set(at.x + text.x(), at.y + text.y(), at.z + text.z());
+        location.setYaw(0);
+        location.setPitch(0);
+        return new EntityLayer.Label(location, MiniMessage.miniMessage().deserialize(text.text()), viewers);
     }
 
     /** The client dropped its entities: stop counting them as shown, so the next snapshot sends them again. */
@@ -864,7 +927,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         startTriggers(instance);
         instance.playing.stream()
                 .filter(clip -> hasClip(instance, clip))
-                .forEach(clip -> playShared(instance, clip, PlayOptions.DEFAULT));
+                .forEach(clip -> playShared(instance, clip, PlayOptions.DEFAULT, null));
     }
 
     private void startTriggers(Instance instance) {
@@ -917,6 +980,8 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         stopTriggers(instance);
         instance.control = null;
         instance.personal.clear();
+        instance.causes.clear();
+        instance.entities = null;
         instance.entitiesShown = false;
         instance.entry = null;
         if (instance.handle != null) {
@@ -934,8 +999,14 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
             List<String> selectorsUsed = new ArrayList<>();
             selectorsUsed.add(instance.placement.visibleTo());
             instance.triggers.forEach(trigger -> selectorsUsed.add(trigger.audience()));
+            if (instance.entry != null) {
+                instance.entry.data().clips().values().forEach(clip -> {
+                    clip.texts().forEach(text -> selectorsUsed.add(text.audience()));
+                    clip.effects().all().forEach(effect -> selectorsUsed.add(effect.audience()));
+                });
+            }
             selectorsUsed.stream()
-                    .filter(s -> s.startsWith(PERMISSION_PREFIX))
+                    .filter(s -> s != null && s.startsWith(PERMISSION_PREFIX))
                     .forEach(s -> nodes.add(s.substring(PERMISSION_PREFIX.length())));
             if (instance.audience == null) {
                 names.add(instance.name());

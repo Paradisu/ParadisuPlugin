@@ -9,7 +9,8 @@ import { parseModel } from './model.ts';
 import { isItemBone, NAME_PATTERN } from './names.ts';
 import type { BBModel, Issue } from './types.ts';
 
-export type { AnimationData, BBModel, EffectKeyframe, Issue } from './types.ts';
+export type { AnimationData, BBModel, EffectKeyframe, Issue, TextKeyframe } from './types.ts';
+export { TEXT_CHANNEL, TEXT_SECONDS } from './effects.ts';
 export { FORMAT_VERSION };
 
 export const DEFAULT_NAMESPACE = 'paradisu_models';

@@ -43,7 +43,12 @@ declare global {
     removeListener(event: string, listener: (...data: any[]) => void): void;
   };
 
-  type TimelineEvent = 'timeline_play' | 'timeline_pause' | 'display_animation_frame' | 'select_animation';
+  type TimelineEvent =
+    | 'timeline_play'
+    | 'timeline_pause'
+    | 'display_animation_frame'
+    | 'select_animation'
+    | 'select_mode';
 
   /** What an edit touched. */
   interface EditAspects {
@@ -69,7 +74,12 @@ declare global {
     delete(): void;
   }
 
+  interface EffectAnimatorData {
+    [channel: string]: import('./overlay.ts').EffectKeyframeData[] | undefined;
+  }
+
   interface BlockbenchAnimation {
+    animators?: { effects?: EffectAnimatorData };
     name: string;
     loop: 'once' | 'hold' | 'loop';
     length: number;
@@ -89,7 +99,15 @@ declare global {
 
   /** The open model, or undefined on the start screen. */
   const Project:
-    | { uuid: string; name: string; save_path: string; export_path: string; saved: boolean; paradisu?: unknown }
+    | {
+        uuid: string;
+        name: string;
+        save_path: string;
+        export_path: string;
+        saved: boolean;
+        model_3d: THREE.Object3D;
+        paradisu?: unknown;
+      }
     | undefined;
 
   /** Blockbench's `Animation`, whose name the DOM also has. */
@@ -98,7 +116,61 @@ declare global {
     all: BlockbenchAnimation[];
   }
 
-  const Group: { all: { name: string; select(): void }[] };
+  const Group: { all: { name: string; select(): void; mesh: THREE.Object3D }[] };
+
+  class Property {
+    constructor(
+      target: unknown,
+      type: 'string' | 'number',
+      name: string,
+      options: { label: string; default: string | number; condition: (point: { keyframe: { channel: string } }) => boolean },
+    );
+    delete(): void;
+  }
+
+  const KeyframeDataPoint: unknown;
+
+  const EffectAnimator: {
+    addChannel(channel: string, options: { name: string; mutable: boolean; max_data_points: number }): void;
+    prototype: { channels: Record<string, unknown> };
+  };
+
+  const Vue: { set(target: object, key: string, value: unknown): void };
+
+  const Modes: { animate: boolean };
+
+  /** The parts of Three.js, which Blockbench provides, that are used. */
+  namespace THREE {
+    class Vector3 {
+      x: number;
+      y: number;
+      z: number;
+      copy(from: Vector3): void;
+    }
+    class Object3D {
+      parent: Object3D | null;
+      position: Vector3;
+      scale: { set(x: number, y: number, z: number): void };
+      add(child: Object3D): void;
+      remove(child: Object3D): void;
+      getWorldPosition(into: Vector3): Vector3;
+      worldToLocal(position: Vector3): Vector3;
+    }
+    class Group extends Object3D {}
+    class CanvasTexture {
+      constructor(canvas: unknown);
+      dispose(): void;
+    }
+    class SpriteMaterial {
+      constructor(options: { map: CanvasTexture; depthTest: boolean });
+      map: CanvasTexture | null;
+      dispose(): void;
+    }
+    class Sprite extends Object3D {
+      constructor(material: SpriteMaterial);
+      material: SpriteMaterial;
+    }
+  }
 
   const BBPlugin: {
     register(

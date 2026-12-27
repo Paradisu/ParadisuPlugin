@@ -47,6 +47,11 @@ public final class EffectTimeline {
         return this.byTick.isEmpty();
     }
 
+    /** Every effect, in no particular order. */
+    public List<EffectSpec> all() {
+        return this.byTick.values().stream().flatMap(List::stream).toList();
+    }
+
     /**
      * @param tick ticks since the animation started
      * @param looping whether the animation starts over when it ends

@@ -47,6 +47,12 @@ export interface BBDataPoint {
   effect?: string;
   locator?: string;
   script?: string;
+  /** The rest is added by the Paradisu Blockbench plugin. */
+  paradisu_audience?: string;
+  paradisu_text?: string;
+  paradisu_seconds?: number;
+  paradisu_bone?: string;
+  paradisu_height?: number;
 }
 
 export interface BBKeyframe {
@@ -93,11 +99,23 @@ export interface EffectKeyframe {
   type: 'sound' | 'particle';
   id: string;
   locator?: string;
+  /** Who hears or sees it, of those watching. Everyone when missing. */
+  audience?: string;
+}
+
+/** Text shown from tick `start` until tick `end` of an animation. */
+export interface TextKeyframe {
+  start: number;
+  end: number;
+  text: string;
+  locator?: string;
+  offset?: Vec3;
+  audience?: string;
 }
 
 export interface AnimationData {
   formatVersion: number;
-  animations: Record<string, { length: number; loop: string; effects: EffectKeyframe[] }>;
+  animations: Record<string, { length: number; loop: string; effects: EffectKeyframe[]; texts: TextKeyframe[] }>;
   triggers: unknown[];
   textDisplays: unknown[];
   /** The bones which have an item, and how much each item is scaled up. */

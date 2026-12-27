@@ -134,3 +134,34 @@ test('the CLI builds a pack without touching the rest of it, and fails on errors
   assert.equal(run.status, 1);
   assert.match(run.stderr, /broken.bbmodel.*not a valid/);
 });
+
+test('audiences and timed texts are exported from the effects track', async () => {
+  const source = JSON.parse(fixture('pf_animated'));
+  const keyframe = (channel: string, time: number, point: object) => ({ channel, time, data_points: [point] });
+  source.animations[0].animators.effects = {
+    type: 'effect',
+    keyframes: [
+      keyframe('sound', 0, { effect: 'entity.pig.ambient', paradisu_audience: 'permission:show.vip' }),
+      keyframe('sound', 0.5, { effect: 'entity.cow.ambient', paradisu_audience: 'all' }),
+      keyframe('paradisu_text', 1, { paradisu_text: 'Hi', paradisu_seconds: 0.5, paradisu_bone: 'screen', paradisu_height: 2, paradisu_audience: 'trigger' }),
+      keyframe('paradisu_text', 0, { paradisu_text: 'Default length' }),
+      keyframe('paradisu_text', 0, { paradisu_text: '' }),
+    ],
+  };
+  const result = await exportModel('pf_animated', JSON.stringify(source));
+  assert.deepEqual(result.issues.filter(i => i.severity === 'error'), []);
+  const data = JSON.parse(new TextDecoder().decode(result.bundle.get('pf_animated/animation.json')!));
+  const clip = data.animations[source.animations[0].name];
+  assert.deepEqual(clip.effects.map((e: any) => e.audience), ['permission:show.vip', undefined]);
+  assert.deepEqual(clip.texts, [
+    { start: 0, end: 40, text: 'Default length' },
+    { start: 20, end: 30, text: 'Hi', locator: 'screen', offset: [0, 2, 0], audience: 'trigger' },
+  ]);
+
+  source.animations[0].animators.effects.keyframes = [
+    keyframe('paradisu_text', 0, { paradisu_text: 'Never', paradisu_seconds: 0 }),
+    keyframe('sound', 0, { effect: 'entity.pig.ambient', paradisu_audience: 'Everyone here' }),
+  ];
+  const broken = await exportModel('pf_animated', JSON.stringify(source));
+  assert.equal(broken.issues.filter(i => i.severity === 'error').length, 2);
+});

@@ -498,6 +498,20 @@
          "locator": "hand"
         }
        ]
+      },
+      {
+       "uuid": "00000000-0000-4000-8000-00000000d00e",
+       "channel": "paradisu_text",
+       "time": 2,
+       "interpolation": "linear",
+       "data_points": [
+        {
+         "paradisu_text": "<green>Flame!",
+         "paradisu_seconds": 1,
+         "paradisu_bone": "hand",
+         "paradisu_height": 0.5
+        }
+       ]
       }
      ]
     }
