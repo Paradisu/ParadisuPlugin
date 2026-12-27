@@ -60,7 +60,7 @@ public class AnimationCommand extends AbstractPaperCommand {
     @Override
     public void register() {
         Animation text = paradisu.messagesConfig().commands().animation();
-        var root = this.commandManager.commandBuilder("animation");
+        var root = this.commandManager.commandBuilder("paradisu").literal("animation");
 
         this.commandManager.command(root.literal("place")
                 .permission("paradisu.animation.place")

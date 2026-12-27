@@ -167,7 +167,7 @@ function connectDialog(): void {
     {
       url: { label: 'Server', value: saved.url ?? 'ws://127.0.0.1:8765' },
       code: {
-        label: 'Code from /animation pair',
+        label: 'Code from /paradisu animation pair',
         value: '',
         description: 'Leave empty to reconnect with the last session',
       },

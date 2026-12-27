@@ -101,7 +101,7 @@ class TrainTest {
     @AfterEach
     void cleanUp(Network network) {
         lobby(network, "train destroyall");
-        lobby(network, "animation remove " + PLACEMENT);
+        lobby(network, "paradisu animation remove " + PLACEMENT);
         lobby(network, "fill %d 54 %d %d 54 %d air".formatted(SPAWN_X, Z - 2, SPAWN_X, Z));
         lobby(network, "setblock %d 54 %d air".formatted(SIGN_X, Z));
         lobby(network, "fill 219 56 %d 240 56 %d air".formatted(Z, Z));
@@ -111,10 +111,10 @@ class TrainTest {
     private static void placeProp(Network network) {
         McAssertions.assertConsole(
                 network.instance("lobby"),
-                "animation place " + PLACEMENT + " it_model world 228 56 217",
+                "paradisu animation place " + PLACEMENT + " it_model world 228 56 217",
                 "Placed");
         // Only the sign plays it
-        lobby(network, "animation triggers " + PLACEMENT + " []");
+        lobby(network, "paradisu animation triggers " + PLACEMENT + " []");
     }
 
     @Test

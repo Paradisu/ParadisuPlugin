@@ -16,7 +16,7 @@ starting `Paradisu:`.
 
 ## Preview a model
 
-1. Join the server and run `/animation pair`. Click the code to copy it.
+1. Join the server and run `/paradisu animation pair`. Click the code to copy it.
 2. *Connect…*: enter the server's preview address and the code. The code works once, for 60 seconds.
 3. *Send model*. The model appears in front of you, after your client has loaded its pack.
 

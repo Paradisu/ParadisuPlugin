@@ -91,7 +91,7 @@ async function reload(api: ExtensionApi): Promise<void> {
   // The proxy first: the servers' models must not be ahead of the pack
   send('proxy', 'packs reload true');
   for (const instance of api.config.instances.filter((candidate) => candidate.type === 'purpur' && candidate.enabled)) {
-    send(instance.name, 'animation reload');
+    send(instance.name, 'paradisu animation reload');
   }
 }
 

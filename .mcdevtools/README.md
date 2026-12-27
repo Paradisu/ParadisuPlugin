@@ -34,7 +34,7 @@ A seeded database (`dev setup` on a fresh checkout, or `dev db reset`) has a pla
 | `dev animation status` | Shows the models, what was built, the addresses and what is wrong |
 | `dev animation reload` | Builds again and loads it into the running network, resending the pack to players |
 
-To try your own models, add a `.bbmodel` to `models/`, or name other folders in `config.local.toml`, then `dev animation reload` and `animation place <name> <model> world <x> <y> <z>`:
+To try your own models, add a `.bbmodel` to `models/`, or name other folders in `config.local.toml`, then `dev animation reload` and `paradisu animation place <name> <model> world <x> <y> <z>`:
 
 ```toml
 [paradisu.animation]

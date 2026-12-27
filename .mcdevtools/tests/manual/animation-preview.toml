@@ -9,7 +9,7 @@ on = "lobby"
 id = "scrub"
 title = "Scrubbing in Blockbench moves the model in game"
 setup = ["lp user {player} permission set paradisu.animation.preview true"]
-steps = ["Run /animation pair, connect from the Paradisu panel (Animate mode) to ws://127.0.0.1:8765, and press Send model", "Drag the playhead back and forth, then stop", "Press play, change the playback speed, pause"]
+steps = ["Run /paradisu animation pair, connect from the Paradisu panel (Animate mode) to ws://127.0.0.1:8765, and press Send model", "Drag the playhead back and forth, then stop", "Press play, change the playback speed, pause"]
 expect = "The model follows the playhead with no noticeable delay, stops exactly where Blockbench stops, and plays and pauses with it"
 cleanup = ["lp user {player} permission unset paradisu.animation.preview"]
 

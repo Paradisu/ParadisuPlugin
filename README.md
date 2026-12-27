@@ -81,14 +81,14 @@ Paper servers also read `context` settings from `paradisu.yml`:
 
 | Command | Does |
 | --- | --- |
-| `/animation place <name> <model> <world> <x> <y> <z> [yaw]` | Saves and shows a model |
-| `/animation movehere <name>` | Moves it to you |
-| `/animation remove <name>` | Deletes it |
-| `/animation list` | Lists placements |
-| `/animation visible <name> <selector>` | Who sees it: `all` or `permission:<node>` (other plugins can add selectors). Players outside it are sent no model, text, sound or particles |
-| `/animation triggers <name> <json\|default>` | Replaces the model's [triggers](tools/animation-format/README.md#triggers-and-text) |
-| `/animation play\|stop <name> <clip>` | Plays or stops an animation by hand |
-| `/animation reload` | Loads the model bundle and placements again |
+| `/paradisu animation place <name> <model> <world> <x> <y> <z> [yaw]` | Saves and shows a model |
+| `/paradisu animation movehere <name>` | Moves it to you |
+| `/paradisu animation remove <name>` | Deletes it |
+| `/paradisu animation list` | Lists placements |
+| `/paradisu animation visible <name> <selector>` | Who sees it: `all` or `permission:<node>` (other plugins can add selectors). Players outside it are sent no model, text, sound or particles |
+| `/paradisu animation triggers <name> <json\|default>` | Replaces the model's [triggers](tools/animation-format/README.md#triggers-and-text) |
+| `/paradisu animation play\|stop <name> <clip>` | Plays or stops an animation by hand |
+| `/paradisu animation reload` | Loads the model bundle and placements again |
 
 Each needs the permission `paradisu.animation.<subcommand>`.
 
@@ -128,10 +128,10 @@ animations:
 
 | Permission | Allows |
 | --- | --- |
-| `paradisu.animation.preview` | `/animation pair` and previewing |
+| `paradisu.animation.preview` | `/paradisu animation pair` and previewing |
 | `paradisu.animation.preview.place` | Also saving a placement of a released model from Blockbench |
 
-`/animation pair` gives a one-time code for Blockbench. Removing the permission ends the session. `/paradisu reload` applies these settings.
+`/paradisu animation pair` gives a one-time code for Blockbench. Removing the permission ends the session. `/paradisu reload` applies these settings.
 
 For artists who are not on the server's machine, keep `bind` on `127.0.0.1` and put a TLS reverse proxy (`wss://`) in front, one path per server. Behind a proxy every artist shares one address, so they also share the limit on pairing attempts. Blockbench and Minecraft must run on the same computer: the client downloads the preview pack from Blockbench.
 

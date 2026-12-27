@@ -156,7 +156,7 @@ class PreviewTest {
 
     private static String pairingCode(Bot bot) {
         long mark = bot.chat().mark();
-        bot.command("animation pair");
+        bot.command("paradisu animation pair");
         Pattern code = Pattern.compile("Pairing code ([A-Z0-9]{8})");
         var matcher =
                 code.matcher(bot.awaitChat(code, Duration.ofSeconds(10), mark).plain());

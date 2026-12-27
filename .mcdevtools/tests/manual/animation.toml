@@ -7,31 +7,31 @@ on = "lobby"
 [[tests]]
 id = "shape"
 title = "The model is all there and textured"
-setup = ["animation place manualtest pf_demo world 7.5 56 90.5", "tp {player} 7.5 56 86.5 0 25"]
+setup = ["paradisu animation place manualtest pf_demo world 7.5 56 90.5", "tp {player} 7.5 56 86.5 0 25"]
 steps = ["Look at the small model in front of you"]
 expect = "A flat square plate on the ground, a slanted rod standing on it and a small block at the rod's top, none of them purple and black, with a gold \"Paradisu demo\" above"
-cleanup = ["animation remove manualtest"]
+cleanup = ["paradisu animation remove manualtest"]
 
 [[tests]]
 id = "motion"
 title = "It moves smoothly"
-setup = ["animation place manualtest pf_demo world 7.5 56 90.5", "tp {player} 7.5 56 86.5 0 25"]
+setup = ["paradisu animation place manualtest pf_demo world 7.5 56 90.5", "tp {player} 7.5 56 86.5 0 25"]
 steps = ["Watch for three turns"]
 expect = "The rod turns a full circle every 4 seconds and the block at its top rocks forward and back, with no stutter or jump, also where it starts over. The plate stays still"
-cleanup = ["animation remove manualtest"]
+cleanup = ["paradisu animation remove manualtest"]
 
 [[tests]]
 id = "effects"
 title = "Its sound, particle and timed text are on time"
-setup = ["animation place manualtest pf_demo world 7.5 56 90.5", "tp {player} 7.5 56 86.5 0 25"]
+setup = ["paradisu animation place manualtest pf_demo world 7.5 56 90.5", "tp {player} 7.5 56 86.5 0 25"]
 steps = ["Turn your sound on and watch for three turns"]
 expect = "A bell each time the rod starts a turn. Half a turn later a flame at the block, and a green \"Flame!\" above it for one second"
-cleanup = ["animation remove manualtest"]
+cleanup = ["paradisu animation remove manualtest"]
 
 [[tests]]
 id = "distance"
 title = "It disappears far away and comes back"
-setup = ["animation place manualtest pf_demo world 7.5 56 90.5", "tp {player} 7.5 56 86.5 0 25"]
+setup = ["paradisu animation place manualtest pf_demo world 7.5 56 90.5", "tp {player} 7.5 56 86.5 0 25"]
 steps = ["Fly or walk away until it disappears (about 60 blocks)", "Come back"]
 expect = "It disappears and returns whole, already moving, without flickering at the edge"
-cleanup = ["animation remove manualtest"]
+cleanup = ["paradisu animation remove manualtest"]

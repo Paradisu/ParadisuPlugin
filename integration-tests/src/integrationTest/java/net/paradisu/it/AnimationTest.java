@@ -43,11 +43,11 @@ class AnimationTest {
     }
 
     private static void place(Network network) {
-        lobby(network, "animation place " + PLACEMENT + " it_model world 200 56 200", "Placed");
+        lobby(network, "paradisu animation place " + PLACEMENT + " it_model world 200 56 200", "Placed");
     }
 
     private static void triggers(Network network, String json) {
-        lobby(network, "animation triggers " + PLACEMENT + " " + json, "Changed the triggers");
+        lobby(network, "paradisu animation triggers " + PLACEMENT + " " + json, "Changed the triggers");
     }
 
     /** Teleports the bot east of the placement and gives the server time to notice. */
@@ -127,12 +127,12 @@ class AnimationTest {
      */
     @BeforeEach
     void setUp(Network network) {
-        network.instance("lobby").console("animation remove " + PLACEMENT);
+        network.instance("lobby").console("paradisu animation remove " + PLACEMENT);
     }
 
     @AfterEach
     void cleanUp(Network network) {
-        network.instance("lobby").console("animation remove " + PLACEMENT);
+        network.instance("lobby").console("paradisu animation remove " + PLACEMENT);
     }
 
     @Test
@@ -188,7 +188,7 @@ class AnimationTest {
     void aPlayerWithoutThePermissionIsSentNothing(Network network, Bots bots) {
         place(network);
         triggers(network, "[{\"type\":\"loop\",\"clip\":\"open\"}]");
-        lobby(network, "animation visible " + PLACEMENT + " permission:" + PERMISSION, "Changed who sees");
+        lobby(network, "paradisu animation visible " + PLACEMENT + " permission:" + PERMISSION, "Changed who sees");
         Bot bot = join(bots, network, "itAnimPerm");
         try {
             long mark = bot.packets().mark();
@@ -220,7 +220,7 @@ class AnimationTest {
         standAt(network, bot, 500);
 
         long started = System.nanoTime();
-        lobby(network, "animation play " + PLACEMENT + " turn", "Playing");
+        lobby(network, "paradisu animation play " + PLACEMENT + " turn", "Playing");
         pause(3000);
         mark = bot.packets().mark();
         long arrived = System.nanoTime();
@@ -233,10 +233,11 @@ class AnimationTest {
     @Test
     void placementsReachServersOfTheSameAnimationContext(Network network) {
         place(network);
-        McAssertions.assertConsole(network.instance("creative"), "animation list", PLACEMENT + " \\(it_model\\)");
-        lobby(network, "animation remove " + PLACEMENT, "Removed");
+        McAssertions.assertConsole(
+                network.instance("creative"), "paradisu animation list", PLACEMENT + " \\(it_model\\)");
+        lobby(network, "paradisu animation remove " + PLACEMENT, "Removed");
         pause(1000);
-        String left = network.instance("creative").console("animation list");
+        String left = network.instance("creative").console("paradisu animation list");
         assertFalse(left.contains(PLACEMENT), left);
     }
 }
