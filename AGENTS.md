@@ -78,6 +78,7 @@ What to use for what:
 | Console-capable command | `dev console <name> --send "<command>"` |
 | Liquibase changelog | `dev db reset --yes --through <previous>`, `dev start`, then the proxy log for the migration and `dev db psql -c "<sql>"` for the result |
 | Item/NBT blob columns | `dev mc inventory <player>`, `dev mc item`, `dev mc nbt` (the first is from the Paradisu extension) |
+| Animated models | `dev animation status`, `dev animation reload`; integration tests use `integration-tests/models/` |
 | Player commands, chat, menus, join/quit listeners, inventory sync | `dev bot start alice --to lobby --via direct --no-input`, then `dev bot do alice cmd hat`, `... chat 5`, `... gui`, `dev bot stop --all`; for a repeatable check add a test to `integration-tests/` and run `dev test run --no-input` (`--tests '*HatTest*'` for one class), then `dev test results` |
 | Things a person must judge (looks, feel) | A suite in `.mcdevtools/tests/manual/*.toml` whose `setup` commands arrange everything, so the tester only looks, `dev manual run <suite> --player <name>` (the tester clicks PASS/FAIL in game), or `@ManualReview` on an automated test |
 | After a Minecraft/Paper/Velocity update | `dev test doctor` (protocol library matches, bots join every instance), then `dev test run` |

@@ -1,0 +1,23 @@
+# Everyone on a dev server may work with animated models. Tests which need a player without one set it to false.
+paradisu.animation.place:
+  default: true
+paradisu.animation.remove:
+  default: true
+paradisu.animation.movehere:
+  default: true
+paradisu.animation.visible:
+  default: true
+paradisu.animation.triggers:
+  default: true
+paradisu.animation.list:
+  default: true
+paradisu.animation.play:
+  default: true
+paradisu.animation.stop:
+  default: true
+paradisu.animation.reload:
+  default: true
+paradisu.animation.preview:
+  default: true
+paradisu.animation.preview.place:
+  default: true

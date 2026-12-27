@@ -1,25 +1,20 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import type { ExtensionApi } from '@mcdevtools/cli/extension';
-import { CONFIG_DIR, ROOT } from '@mcdevtools/cli/util';
-
-/** The proxy's local file server, which players and Blockbench on this computer download from. */
-const FILE_PORT = 8766;
+import { FILE_PORT, OUTPUT } from './animation.ts';
 
 /**
  * Where the build put the sample models (the root `build.gradle.kts`). What was not built is left out, so that a failed
  * build of the samples does not break the network.
  */
 function animationVars() {
-  const cache = join(CONFIG_DIR, '.cache', 'animation');
   const built = (path: string) => (existsSync(path) ? path : '');
-  const pack = built(join(cache, 'models.zip'));
+  const pack = built(OUTPUT.pack);
   const packUrls = ['https://github.com/Paradisu/ParadisuResourcePack/releases/latest/download/ParadisuResourcePack.zip'];
   if (pack) packUrls.push(`http://127.0.0.1:${FILE_PORT}/models.zip`);
   return {
-    ANIMATION_BUNDLE: built(join(cache, 'bundle.zip')),
+    ANIMATION_BUNDLE: built(OUTPUT.bundle),
     ANIMATION_PACK: pack,
-    BLOCKBENCH_PLUGIN: built(join(ROOT, 'tools', 'blockbench-plugin', 'dist', 'paradisu.js')),
+    BLOCKBENCH_PLUGIN: built(OUTPUT.plugin),
     RESOURCE_PACK_URLS: packUrls.map((url) => `'${url}'`).join(', '),
     FILE_PORT: String(FILE_PORT),
   };

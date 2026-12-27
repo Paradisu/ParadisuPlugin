@@ -25,10 +25,24 @@ The dev network is run by [mcdevtools](https://github.com/Paradisu/mcdevtools) (
 
 ## Animated models
 
-Nothing to set up. `dev start` builds the models in `models/` into a bundle, a resource pack and the Blockbench plugin (the `devBuild` task in the root `build.gradle.kts`; output in `.cache/animation/`). The backends load the bundle, and the proxy serves the pack and the plugin on `127.0.0.1:8766`, so players get the pack when they join. Add a `.bbmodel` to `models/` and restart to try it: `animation place <name> <model> world <x> <y> <z>`.
+Nothing to set up. `dev start` builds the models in `models/` into a bundle, a resource pack and the Blockbench plugin (the `devBuild` task in the root `build.gradle.kts`; output in `.cache/animation/`). The backends load the bundle, and the proxy serves the pack and the plugin on `127.0.0.1:8766`, so players get the pack when they join.
+
+A seeded database (`dev setup` on a fresh checkout, or `dev db reset`) has a placement `demo` of the sample model near spawn. Everyone on a dev backend has the `paradisu.animation.*` permissions (`templates/paper-common/permissions.yml`).
+
+| Command | Does |
+| --- | --- |
+| `dev animation status` | Shows the models, what was built, the addresses and what is wrong |
+| `dev animation reload` | Builds again and loads it into the running network, resending the pack to players |
+
+To try your own models, add a `.bbmodel` to `models/`, or name other folders in `config.local.toml`, then `dev animation reload` and `animation place <name> <model> world <x> <y> <z>`:
+
+```toml
+[paradisu.animation]
+models = ["../ParadisuResourcePack/models-src"]  # relative to this project
+```
 
 - **Check it by eye:** `dev manual run animation --player <name>`, then join. The tests place the model and move you to it.
-- **Preview from Blockbench:** already on, for `lobby` only. Load the plugin from `http://127.0.0.1:8766/paradisu.js`, give yourself `paradisu.animation.preview` and pair ([plugin guide](../tools/blockbench-plugin/README.md)) with `ws://127.0.0.1:8765`. `dev manual run animation-preview` walks through it.
+- **Preview from Blockbench:** already on, for `lobby` only. Load the plugin from `http://127.0.0.1:8766/paradisu.js`, and pair ([plugin guide](../tools/blockbench-plugin/README.md)) with `ws://127.0.0.1:8765`. `dev manual run animation-preview` walks through it.
 
 From a dev container, your computer needs ports 8765 and 8766 forwarded: an existing container picks this up after a rebuild, or add them in the *Ports* panel of VS Code. The pack address is always `127.0.0.1`, so players joining through `dev share` do not get the sample pack.
 
@@ -36,6 +50,7 @@ From a dev container, your computer needs ports 8765 and 8766 forwarded: an exis
 
 [`extensions/paradisu`](extensions/paradisu/src/index.ts) adds, on top of mcdevtools:
 
+- the `animation status` and `animation reload` commands, and the template variables of the sample models;
 - template variables: `CONTEXT_SERVER` / `_WARP` / `_INVENTORY` / `_ANIMATION`, `PROXY_PUBLIC_HOST` / `_PORT`, `LIMBO_PORT` / `LIMBO_PUBLIC_HOST` / `_PORT`, and `PROJECT_NAME` (`Paradisu`, for the MOTDs);
 - sharing: after `dev share` changes the public addresses it runs `vparadisu reload` on the proxy (mcdevtools then runs `velocity reload`), and warns when the proxy is shared but Limbo is not (maintenance mode would drop remote players);
 - commands that read the Paradisu schema: `dev mc players`, `dev mc inventory`, `dev mc dump`, `dev mc columns` and `dev db fixtures` (a new item/NBT blob column needs an entry in `src/mc/columns.ts`; a new inventory-like table needs its own section in `src/mc/fixtures.ts`);

@@ -7,7 +7,6 @@ import net.paradisu.mcdevtools.testkit.bot.BotOptions;
 import net.paradisu.mcdevtools.testkit.env.TestEnvironment.Via;
 import net.paradisu.mcdevtools.testkit.junit.AllowLog;
 import net.paradisu.mcdevtools.testkit.junit.Bots;
-import net.paradisu.mcdevtools.testkit.junit.McAssertions;
 import net.paradisu.mcdevtools.testkit.junit.McDevTest;
 import net.paradisu.mcdevtools.testkit.junit.Network;
 import org.geysermc.mcprotocollib.protocol.data.game.ResourcePackStatus;
@@ -16,7 +15,6 @@ import org.geysermc.mcprotocollib.protocol.packet.common.clientbound.Clientbound
 import org.geysermc.mcprotocollib.protocol.packet.common.serverbound.ServerboundResourcePackPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.ClientboundAddEntityPacket;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -43,8 +41,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @McDevTest
 class PreviewTest {
-    private static final Path CONFIG =
-            Path.of("..", ".mcdevtools", "run", "lobby", "plugins", "ParadisuPlugin", "paradisu.yml");
     private static final String PERMISSION = "paradisu.animation.preview";
     private static final String PACK_HASH = "0123456789012345678901234567890123456789";
 
@@ -112,13 +108,6 @@ class PreviewTest {
             this.socket.abort();
             this.client.close();
         }
-    }
-
-    private static void configure(Network network, boolean enabled) throws IOException {
-        Files.writeString(
-                CONFIG,
-                Files.readString(CONFIG).replaceFirst("(?m)^(\\s+preview:\\R\\s+enabled: )\\w+", "$1" + enabled));
-        network.instance("lobby").console("paradisu reload");
     }
 
     private static void pause(long millis) {
@@ -193,22 +182,10 @@ class PreviewTest {
         return count(bot, mark, p -> p instanceof ClientboundResourcePackPushPacket);
     }
 
-    /** The lobby's config before the test. */
-    private String config;
-
-    @BeforeEach
-    void setUp(Network network) throws IOException {
-        this.config = Files.readString(CONFIG);
-        // The lobby starts with previews on: off and on again, so that the line below is this test's
-        configure(network, false);
-        configure(network, true);
-        McAssertions.assertLog(network.instance("lobby"), "Animation previews listen on");
-    }
-
+    /** The lobby has previews on, and gives everyone the permission unless it is set to false. */
     @AfterEach
-    void cleanUp(Network network) throws IOException {
-        Files.writeString(CONFIG, this.config);
-        network.instance("lobby").console("paradisu reload");
+    void cleanUp(Network network) {
+        network.instance("lobby").console("lp user itArtist clear");
     }
 
     @Test
@@ -263,7 +240,7 @@ class PreviewTest {
             assertEquals(0, bells(bystander, other), "sound");
             assertEquals(0, packs(bystander, other), "pack");
 
-            network.instance("lobby").console("lp user itArtist permission unset " + PERMISSION);
+            network.instance("lobby").console("lp user itArtist permission set " + PERMISSION + " false");
             pause(7000);
             assertTrue(blockbench.closed, "the session ends with the permission");
         } finally {

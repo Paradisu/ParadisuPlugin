@@ -460,6 +460,8 @@ BetterModel is used as a library only: it is shaded and relocated (`build.gradle
 
 Other features use `AnimationApi` (`paradisu.animationService()`, null when unavailable): `spawn` unsaved instances, `play` to an `AnimationAudience`, `registerSelector` for a new audience name, and `registerTrigger` for a new trigger type (a `TriggerSource` per placement, which calls its `TriggerSink`).
 
+The dev network builds the models in `.mcdevtools/models/` and `integration-tests/models/` on every start ([.mcdevtools/README.md](.mcdevtools/README.md#animated-models)). A test which needs a new animation adds it to a model there, not to files under `.mcdevtools/run`.
+
 ### Preview protocol
 
 `PreviewServer` (`paper/.../animation/preview/`) speaks to the [Blockbench plugin](tools/blockbench-plugin/README.md) (`src/client.ts`) over a WebSocket; `PreviewSessions` and `PreviewModel` in `core/.../animation/preview/` hold the codes, sessions and limits. Messages are JSON objects with `v` (protocol version, 1), `type` and, on requests, an `id` that the reply repeats.

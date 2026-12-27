@@ -1,8 +1,5 @@
 package net.paradisu.it;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import net.paradisu.mcdevtools.testkit.bot.Bot;
 import net.paradisu.mcdevtools.testkit.bot.BotOptions;
 import net.paradisu.mcdevtools.testkit.bot.PacketEntry;
@@ -20,16 +17,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Predicate;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -46,69 +37,6 @@ class AnimationTest {
     private static final String SOUND = "paradisu:it.bell";
     private static final String PERMISSION = "paradisu.it.animation";
     private static final String PLACEMENT = "itProp";
-    private static final Path LOBBY_DATA = Path.of("..", ".mcdevtools", "run", "lobby", "plugins", "ParadisuPlugin");
-
-    /** A bundle with one model whose animation "open" rings a bell with a flame, and which carries a line of text. */
-    private static void writeBundle(Path file) throws IOException {
-        Path fixture = Path.of("..", "tools", "animation-format", "test", "fixtures", "pf_animated.bbmodel");
-        String model = Files.readString(fixture)
-                .replaceFirst("\"name\"\\s*:\\s*\"idle\"", "\"name\":\"open\"")
-                .replaceFirst("\"loop\"\\s*:\\s*\"loop\"", "\"loop\":\"once\"");
-        model = withTurn(model);
-        String animation = """
-                {"formatVersion":2,
-                 "bones":{"screen":1},
-                 "animations":{"open":{"length":1,"loop":"once",
-                   "effects":[{"tick":0,"type":"sound","id":"%s"},
-                     {"tick":0,"type":"particle","id":"minecraft:flame","locator":"screen"}]},
-                   "turn":{"length":10,"loop":"hold","effects":[]}},
-                 "triggers":[],
-                 "textDisplays":[{"text":"<gold>Test","offset":[0,2,0]}]}
-                """.formatted(SOUND);
-        try (var zip = new ZipOutputStream(Files.newOutputStream(file))) {
-            for (String[] entry : new String[][] {
-                {
-                    "manifest.json",
-                    "{\"formatVersion\":2,\"models\":{\"it_model\":{\"packHash\":\"p\",\"dataHash\":\"d\"}}}"
-                },
-                {"it_model/model.bbmodel", model},
-                {"it_model/animation.json", animation}
-            }) {
-                zip.putNextEntry(new ZipEntry(entry[0]));
-                zip.write(entry[1].getBytes(StandardCharsets.UTF_8));
-            }
-        }
-    }
-
-    /** Adds the animation "turn": the bone turns steadily, 17 degrees a second for 10 seconds. */
-    private static String withTurn(String bbmodel) {
-        JsonObject model = JsonParser.parseString(bbmodel).getAsJsonObject();
-        JsonArray animations = model.getAsJsonArray("animations");
-        JsonObject turn = animations.get(0).getAsJsonObject().deepCopy();
-        turn.addProperty("uuid", "00000000-0000-4000-8000-0000000000a0");
-        turn.addProperty("name", "turn");
-        turn.addProperty("loop", "hold");
-        turn.addProperty("length", 10);
-        JsonObject end = turn.getAsJsonObject("animators")
-                .entrySet()
-                .iterator()
-                .next()
-                .getValue()
-                .getAsJsonObject()
-                .getAsJsonArray("keyframes")
-                .get(1)
-                .getAsJsonObject();
-        end.addProperty("time", 10);
-        end.getAsJsonArray("data_points").get(0).getAsJsonObject().addProperty("y", 170);
-        animations.add(turn);
-        return model.toString();
-    }
-
-    private static void setBundle(Network network, String bundle) throws IOException {
-        Path config = LOBBY_DATA.resolve("paradisu.yml");
-        Files.writeString(config, Files.readString(config).replaceFirst("(?m)^  bundle: .*$", "  bundle: " + bundle));
-        network.instance("lobby").console("paradisu reload");
-    }
 
     private static void lobby(Network network, String command, String expected) {
         McAssertions.assertConsole(network.instance("lobby"), command, expected);
@@ -193,24 +121,18 @@ class AnimationTest {
         return bot;
     }
 
-    /** The lobby's config before the test, with the sample models. */
-    private String config;
-
+    /**
+     * The tests use the model {@code it_model} (integration-tests/models, built by {@code dev start}): its animation
+     * "open" rings a bell with a flame, "turn" turns it 17 degrees a second, and it carries a line of text.
+     */
     @BeforeEach
-    void setUp(Network network) throws IOException {
-        this.config = Files.readString(LOBBY_DATA.resolve("paradisu.yml"));
-        writeBundle(LOBBY_DATA.resolve("it-bundle.zip"));
+    void setUp(Network network) {
         network.instance("lobby").console("animation remove " + PLACEMENT);
-        setBundle(network, "it-bundle.zip");
-        McAssertions.assertLog(network.instance("lobby"), "Loaded 1 animation models \\(1 added");
     }
 
     @AfterEach
-    void cleanUp(Network network) throws IOException {
+    void cleanUp(Network network) {
         network.instance("lobby").console("animation remove " + PLACEMENT);
-        Files.writeString(LOBBY_DATA.resolve("paradisu.yml"), this.config);
-        network.instance("lobby").console("paradisu reload");
-        Files.deleteIfExists(LOBBY_DATA.resolve("it-bundle.zip"));
     }
 
     @Test
@@ -314,6 +236,7 @@ class AnimationTest {
         McAssertions.assertConsole(network.instance("creative"), "animation list", PLACEMENT + " \\(it_model\\)");
         lobby(network, "animation remove " + PLACEMENT, "Removed");
         pause(1000);
-        McAssertions.assertConsole(network.instance("creative"), "animation list", "Nothing is placed");
+        String left = network.instance("creative").console("animation list");
+        assertFalse(left.contains(PLACEMENT), left);
     }
 }

@@ -5,7 +5,7 @@ library (`src/index.ts`) uses no Node or Blockbench APIs, so the Blockbench plug
 
 ```bash
 node src/cli.ts validate <dir>
-node src/cli.ts build --in <dir> --pack-out <pack dir> --bundle-out ParadisuModels.zip
+node src/cli.ts build --in <dir> [--in <dir>...] --pack-out <pack dir> --bundle-out ParadisuModels.zip
 pnpm typecheck && pnpm test
 ```
 

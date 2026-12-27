@@ -7,7 +7,7 @@ import { buildBundle, buildPackZip, DEFAULT_NAMESPACE, exportModel, type Exporte
 
 const USAGE = `Usage:
   paradisu-models validate <dir> [--sounds <sounds.json>]
-  paradisu-models build --in <dir> --pack-out <dir> --bundle-out <zip> [--zip-out <zip>] [--sounds <sounds.json>]
+  paradisu-models build --in <dir>... --pack-out <dir> --bundle-out <zip> [--zip-out <zip>] [--sounds <sounds.json>]
 
 --sounds  the pack's assets/paradisu/sounds.json, to check custom sound names
 build replaces <pack-out>/assets/${DEFAULT_NAMESPACE} and leaves the rest of the pack alone.`;
@@ -18,13 +18,17 @@ async function customSounds(path: string): Promise<Set<string>> {
   return new Set(Object.keys(JSON.parse(await readFile(path, 'utf8'))).map(key => `${namespace}:${key}`));
 }
 
-async function exportAll(dir: string, sounds: string | undefined): Promise<ExportedModel[]> {
+async function exportAll(dirs: string[], sounds: string | undefined): Promise<ExportedModel[]> {
   const knownSounds = sounds ? await customSounds(sounds) : undefined;
-  const files = (await readdir(dir, { recursive: true })).filter(f => f.endsWith('.bbmodel')).sort();
+  const files: string[] = [];
+  for (const dir of dirs) {
+    const names = (await readdir(dir, { recursive: true })).filter(f => f.endsWith('.bbmodel')).sort();
+    files.push(...names.map(f => join(dir, f)));
+  }
   const models: ExportedModel[] = [];
   const seen = new Map<string, string>();
   for (const file of files) {
-    const model = await exportModel(parse(file).name, await readFile(join(dir, file), 'utf8'), { knownSounds });
+    const model = await exportModel(parse(file).name, await readFile(file, 'utf8'), { knownSounds });
     const other = seen.get(model.name);
     if (other) model.issues.push({ severity: 'error', message: `\`${other}\` has the same model name` });
     seen.set(model.name, file);
@@ -38,7 +42,7 @@ async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
-      in: { type: 'string' },
+      in: { type: 'string', multiple: true },
       'pack-out': { type: 'string' },
       'bundle-out': { type: 'string' },
       'zip-out': { type: 'string' },
@@ -46,7 +50,7 @@ async function main(): Promise<number> {
     },
   });
   const [command, dirArgument] = positionals;
-  const input = command === 'validate' ? dirArgument : values.in;
+  const input = command === 'validate' ? dirArgument && [dirArgument] : values.in;
   if (!input || (command !== 'validate' && (command !== 'build' || !values['pack-out'] || !values['bundle-out']))) {
     console.error(USAGE);
     return 2;

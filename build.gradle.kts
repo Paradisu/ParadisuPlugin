@@ -29,9 +29,14 @@ tasks {
 // plugin. A broken model is reported but does not stop the network from starting.
 val animationSamples = tasks.register<Exec>("animationSamples") {
     val out = ".mcdevtools/.cache/animation"
+    // The samples, the integration tests' models, and what `[paradisu.animation] models` in the dev config adds
+    val extra = providers.environmentVariable("PARADISU_MODEL_DIRS").orElse("").get()
+    val inputs = listOf(".mcdevtools/models", "integration-tests/models") +
+        extra.split(File.pathSeparator).filter { it.isNotBlank() }
     commandLine(
-        "node", "tools/animation-format/src/cli.ts", "build", "--in", ".mcdevtools/models",
-        "--pack-out", "$out/pack", "--bundle-out", "$out/bundle.zip", "--zip-out", "$out/models.zip")
+        listOf("node", "tools/animation-format/src/cli.ts", "build") +
+            inputs.flatMap { listOf("--in", it) } +
+            listOf("--pack-out", "$out/pack", "--bundle-out", "$out/bundle.zip", "--zip-out", "$out/models.zip"))
     isIgnoreExitValue = true
 }
 
