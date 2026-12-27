@@ -39,6 +39,7 @@
             "settings": {
                 "java.jdt.ls.java.home": "/opt/jbr",
                 "java.import.gradle.java.home": "/opt/jbr",
+                "java.import.gradle.user.home": "/home/vscode/.gradle",
                 "java.configuration.runtimes": [
                     { "name": "JavaSE-25", "path": "/opt/jbr", "default": true }
                 ],
