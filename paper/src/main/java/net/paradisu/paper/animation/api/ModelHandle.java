@@ -23,7 +23,7 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-/** One instance of a model in the world. Used from the animation thread only. */
+/** One instance of a model in the world. Used from the animation thread only, except {@link #locator}. */
 public interface ModelHandle extends AutoCloseable {
     /** Shows the model to a player. Does nothing if they already see it, so it is safe to call repeatedly. */
     void show(Player viewer);

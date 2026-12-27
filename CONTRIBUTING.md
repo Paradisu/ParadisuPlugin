@@ -378,6 +378,7 @@ Existing messages (`paper/.../messaging/messages/`):
 | --- | --- | --- | --- |
 | `SERVER_HEARTBEAT` | `OTHERS_WITH_PLAYERS`, every 5 s and on shutdown | warp context, closing flag, online players | Updates (or removes) the sender in `clusterState`. Servers that have not sent a heartbeat for 15 s are ignored and pruned. |
 | `SYNC_WARPS` | `OTHERS_QUEUE`, after any warp change | none | The receiver reloads warps from the database. The sending server reloads itself directly. |
+| `SYNC_ANIMATIONS` | `OTHERS_QUEUE`, after any placement change | none | The receiver reloads animation placements. The sending server reloads itself directly. |
 
 ### Adding a message
 
@@ -437,12 +438,17 @@ public class FooMessage extends RegisteredMessage<BukkitConnectorPlugin, Player>
 | --- | --- | --- |
 | `AnimationBundle`, `BundleLoader` | `core/.../animation/` | Read the [exporter's](tools/animation-format/README.md) bundle from a URL or file |
 | `ViewTracker`, `SpatialGrid` | `core/.../animation/` | Decide who sees which placement |
-| `AnimationService` | `paper/.../animation/` | Owns the placements. The main thread only snapshots player positions, every 4 ticks |
+| `AnimationService` | `paper/.../animation/` | Runs the instances: viewers, triggers, sounds, particles. The main thread only snapshots players every 4 ticks. Implements `AnimationApi` |
+| `PlacementRepository` | `paper/.../animation/` | The saved placements (`ANIMATION_INSTANCES`), per `context.animation` |
+| `EntityLayer` | `paper/.../animation/` | The real entities (click boxes, text), main thread only |
+| `TriggerGate`, `EntryTracker`, `EffectTimeline` | `core/.../animation/` | Cooldowns and modes, entering a radius, effects by tick |
 | `ModelCatalog` | `paper/.../animation/` | Compiled models, swapped atomically on reload |
 | `ModelBackend`, `ModelHandle` | `paper/.../animation/api/` | What renders a model |
 | `BetterModelBackend` | `paper/.../animation/backend/bettermodel/` | The only code that may import `kr.toxicity.*` |
 
 Placement state belongs to the `Paradisu-Animation` thread: change it by handing work to that thread, never with locks. BetterModel is `compileOnly` and pinned to the version the dev network installs; its models are built one at a time, so never call BetterModel's reload.
+
+Other features use `AnimationApi` (`paradisu.animationService()`, null when unavailable): `spawn` unsaved instances, `play` to an `AnimationAudience`, `registerSelector` for a new audience name, and `registerTrigger` for a new trigger type (a `TriggerSource` per placement, which calls its `TriggerSink`).
 
 ## Reusable utilities
 

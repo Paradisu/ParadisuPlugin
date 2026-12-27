@@ -25,6 +25,7 @@ import net.paradisu.core.messaging.MessagingManager;
 import net.paradisu.paper.ParadisuPaper;
 import net.paradisu.paper.messaging.ServerState.PlayerState;
 import net.paradisu.paper.messaging.messages.ServerHeartbeatMessage;
+import net.paradisu.paper.messaging.messages.SyncAnimationsMessage;
 import net.paradisu.paper.messaging.messages.SyncWarpsMessage;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -58,6 +59,7 @@ public class PaperMessagingManager extends MessagingManager<BukkitConnectorPlugi
     @Override
     public void registerMessages() {
         this.register(new SyncWarpsMessage(this.paradisu));
+        this.register(new SyncAnimationsMessage(this.paradisu));
         this.register(new ServerHeartbeatMessage(this.paradisu));
     }
 

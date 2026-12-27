@@ -56,6 +56,10 @@ public final class ParadisuConfig {
 
         @Setting("inventory")
         private String inventory = "paradisu";
+
+        @Comment("Servers with the same value share placed animated models")
+        @Setting("animation")
+        private String animation = "paradisu";
     }
 
     @Getter

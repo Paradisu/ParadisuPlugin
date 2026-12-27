@@ -18,11 +18,13 @@
 package net.paradisu.paper.animation;
 
 import net.paradisu.core.animation.AnimationBundle;
+import net.paradisu.core.animation.AnimationData;
 import net.paradisu.paper.animation.api.CompiledModel;
 import net.paradisu.paper.animation.api.ModelBackend;
 import net.paradisu.paper.animation.api.ModelCompileException;
 import net.paradisu.paper.animation.api.ModelSource;
 
+import java.io.IOException;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -35,7 +37,7 @@ public final class ModelCatalog {
     public static final String NAMESPACE = "paradisu_models";
 
     /** A compiled model and the hashes of what it was compiled from. */
-    public record Entry(String packHash, String dataHash, CompiledModel model) {}
+    public record Entry(String packHash, String dataHash, CompiledModel model, AnimationData data) {}
 
     /** The names of the models that differ between two catalogs. */
     public record Diff(Set<String> added, Set<String> changed, Set<String> removed) {}
@@ -61,8 +63,7 @@ public final class ModelCatalog {
      * @param onError told of every model that does not compile
      * @return the models to {@link #publish}
      */
-    public Map<String, Entry> compile(
-            AnimationBundle bundle, ModelBackend backend, Consumer<ModelCompileException> onError) {
+    public Map<String, Entry> compile(AnimationBundle bundle, ModelBackend backend, Consumer<Exception> onError) {
         Map<String, Entry> next = new TreeMap<>();
         bundle.models().forEach((name, model) -> {
             Entry current = this.models.get(name);
@@ -74,8 +75,9 @@ public final class ModelCatalog {
             }
             try {
                 CompiledModel compiled = backend.compile(new ModelSource(name, model.bbmodel()), NAMESPACE);
-                next.put(name, new Entry(model.packHash(), model.dataHash(), compiled));
-            } catch (ModelCompileException e) {
+                AnimationData data = AnimationData.parse(model.animationJson());
+                next.put(name, new Entry(model.packHash(), model.dataHash(), compiled, data));
+            } catch (ModelCompileException | IOException e) {
                 onError.accept(e);
                 if (current != null) {
                     next.put(name, current);

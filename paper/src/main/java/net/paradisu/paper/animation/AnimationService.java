@@ -18,21 +18,40 @@
 package net.paradisu.paper.animation;
 
 import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent;
+import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.paradisu.core.animation.AnimationData;
 import net.paradisu.core.animation.BundleLoader;
+import net.paradisu.core.animation.EffectSpec;
+import net.paradisu.core.animation.EntryTracker;
+import net.paradisu.core.animation.TriggerGate;
+import net.paradisu.core.animation.TriggerSpec;
 import net.paradisu.core.animation.ViewTracker;
 import net.paradisu.paper.ParadisuPaper;
+import net.paradisu.paper.animation.api.AnimatedInstance;
+import net.paradisu.paper.animation.api.AnimationApi;
+import net.paradisu.paper.animation.api.AnimationAudience;
+import net.paradisu.paper.animation.api.AudienceSelector;
 import net.paradisu.paper.animation.api.FrameListener;
 import net.paradisu.paper.animation.api.ModelBackend;
 import net.paradisu.paper.animation.api.ModelHandle;
 import net.paradisu.paper.animation.api.PlayOptions;
+import net.paradisu.paper.animation.api.PlayerSnapshot;
+import net.paradisu.paper.animation.api.TriggerSource;
+import net.paradisu.paper.animation.api.TriggerSourceFactory;
+import net.paradisu.paper.animation.effect.EffectPlayer;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.world.WorldLoadEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.scheduler.BukkitTask;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3f;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -42,21 +61,28 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /**
- * Owns the models placed in the world. All of that state belongs to the {@code Paradisu-Animation} thread: the main
- * thread only takes a snapshot of where the players are.
+ * Runs the models in the world: who sees them, what triggers them and what is heard and seen along with them. All of
+ * that state belongs to the {@code Paradisu-Animation} thread; the main thread only takes snapshots of the players and
+ * manages the few real entities.
  */
-public final class AnimationService implements Listener, AutoCloseable {
+public final class AnimationService implements AnimationApi, Listener, AutoCloseable {
     private static final long SNAPSHOT_TICKS = 4;
+    private static final String PERMISSION_PREFIX = "permission:";
+    private static final long TICK_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
 
     /** Outcome of a request about a placement. */
     public enum Result {
@@ -64,46 +90,91 @@ public final class AnimationService implements Listener, AutoCloseable {
         UNKNOWN_MODEL,
         UNKNOWN_PLACEMENT,
         NAME_TAKEN,
-        UNKNOWN_CLIP
+        UNKNOWN_CLIP,
+        FAILED
     }
 
-    private static final class Placement {
-        private final String model;
-        private final Location location;
+    private record TriggerKey(String instance, int trigger) {}
+
+    private record GateKey(TriggerKey trigger, @Nullable UUID player) {}
+
+    /** One model in the world. Apart from the final fields it belongs to the animation thread. */
+    private final class Instance implements AnimatedInstance {
+        private final Placement placement;
+        /** Null for placements, which follow their selector instead. */
+        private final @Nullable AnimationAudience audience;
+        /** Shared animations started by hand, which survive a change of the model. */
         private final Set<String> playing = new HashSet<>();
-        /** Null while the catalog does not have the model. */
+        /** Animations played for one player. */
+        private final Map<UUID, Set<String>> personal = new HashMap<>();
+
+        private final Set<String> loopsStarted = new HashSet<>();
+        private final List<TriggerSource> sources = new ArrayList<>();
+        /** Read by frame listeners on the backend's threads. */
+        private volatile Set<Player> viewers = Set.of();
+
         private ModelCatalog.Entry entry;
-
         private ModelHandle handle;
+        private List<TriggerSpec> triggers = List.of();
+        /** Whether the main thread was last told to show entities to somebody. */
+        private boolean entitiesShown;
 
-        private Placement(String model, Location location) {
-            this.model = model;
-            this.location = location;
+        private Instance(Placement placement, @Nullable AnimationAudience audience) {
+            this.placement = placement;
+            this.audience = audience;
+        }
+
+        @Override
+        public String name() {
+            return this.placement.name();
+        }
+
+        @Override
+        public String model() {
+            return this.placement.model();
+        }
+
+        @Override
+        public Location location() {
+            return this.placement.location().clone();
+        }
+
+        @Override
+        public void remove() {
+            AnimationService.this.execute(() -> discard(name()));
         }
     }
-
-    private record Snapshot(ViewTracker.Viewer viewer, Player player) {}
 
     private final ParadisuPaper paradisu;
     private final ModelBackend backend;
     private final ModelCatalog catalog = new ModelCatalog();
-    private final ExecutorService animation = executor("Paradisu-Animation");
-    private final ExecutorService loader = executor("Paradisu-Animation-Loader");
+    private final ScheduledExecutorService animation = executor("Paradisu-Animation");
+    private final ScheduledExecutorService loader = executor("Paradisu-Animation-Loader");
     private final AtomicBoolean updating = new AtomicBoolean();
+    private final Map<String, AudienceSelector> selectors = new ConcurrentHashMap<>();
+    private final EntityLayer entities;
 
     // Animation thread only
-    private final Map<String, Placement> placements = new LinkedHashMap<>();
+    private final Map<String, Instance> instances = new LinkedHashMap<>();
+    private final Map<String, TriggerSourceFactory> factories = new HashMap<>();
     private final ViewTracker<String> views = new ViewTracker<>(0);
-    private final Map<UUID, Player> players = new HashMap<>();
+    private final EntryTracker<TriggerKey> proximity = new EntryTracker<>();
+    private final TriggerGate<GateKey> gate = new TriggerGate<>();
+    private Map<UUID, PlayerSnapshot> players = Map.of();
 
-    /** A copy of the placement names, for suggestions and to skip snapshots while nothing is placed. */
+    /** A copy of the placement names, for suggestions. */
     private volatile Set<String> placementNames = Set.of();
+    /** Whether there is anything at all to show. */
+    private volatile boolean idle = true;
+    /** The permissions the next snapshot has to check. */
+    private volatile Set<String> permissions = Set.of();
 
     private BukkitTask snapshotTask;
 
     public AnimationService(ParadisuPaper paradisu, ModelBackend backend) {
         this.paradisu = paradisu;
         this.backend = backend;
+        this.entities = new EntityLayer(paradisu);
     }
 
     /** Loads the models and starts following the players. */
@@ -129,9 +200,7 @@ public final class AnimationService implements Listener, AutoCloseable {
                                 .logger()
                                 .error(e.getMessage(), e));
                         // Waiting keeps a second reload from comparing against a catalog that is about to change
-                        return CompletableFuture.supplyAsync(
-                                        () -> publish(models, config.viewDistance()), this.animation)
-                                .join();
+                        return run(() -> publish(models, config.viewDistance())).join();
                     } catch (IOException e) {
                         throw new UncheckedIOException(e);
                     }
@@ -152,76 +221,115 @@ public final class AnimationService implements Listener, AutoCloseable {
         return result;
     }
 
-    /** Places a model, visible to players nearby. */
-    public CompletableFuture<Result> place(String name, String model, Location location) {
-        Location at = location.clone();
+    /** Replaces all saved placements. Instances whose placement is unchanged are left alone. */
+    public CompletableFuture<Void> apply(List<Placement> placements) {
         return run(() -> {
-            if (this.placements.containsKey(name)) {
-                return Result.NAME_TAKEN;
+            Map<String, Placement> wanted = new LinkedHashMap<>();
+            placements.forEach(p -> wanted.put(p.name(), p));
+            for (Instance instance : List.copyOf(this.instances.values())) {
+                if (instance.audience == null && !instance.placement.equals(wanted.get(instance.name()))) {
+                    discard(instance.name());
+                }
             }
-            if (this.catalog.get(model) == null) {
-                return Result.UNKNOWN_MODEL;
-            }
-            Placement placement = new Placement(model, at);
-            this.placements.put(name, placement);
-            spawn(placement);
-            this.views.put(name, at.getWorld().getUID(), at.getX(), at.getY(), at.getZ());
-            this.placementNames = Set.copyOf(this.placements.keySet());
-            return Result.OK;
+            wanted.forEach((name, placement) -> {
+                if (!this.instances.containsKey(name)) {
+                    add(new Instance(placement, null));
+                }
+            });
+            return null;
         });
     }
 
-    /** Removes a placement. */
-    public CompletableFuture<Result> remove(String name) {
-        return run(() -> {
-            Placement placement = this.placements.remove(name);
-            if (placement == null) {
-                return Result.UNKNOWN_PLACEMENT;
+    @Override
+    public Optional<AnimatedInstance> spawn(String model, Location at, AnimationAudience visibleTo) {
+        if (this.catalog.get(model) == null) {
+            return Optional.empty();
+        }
+        Placement placement = new Placement("api/" + UUID.randomUUID(), model, at.clone(), "all", null);
+        Instance instance = new Instance(placement, visibleTo);
+        execute(() -> add(instance));
+        return Optional.of(instance);
+    }
+
+    @Override
+    public void play(AnimatedInstance instance, String clip, AnimationAudience audience) {
+        execute(() -> {
+            Instance target = this.instances.get(instance.name());
+            if (target == null || !hasClip(target, clip)) {
+                return;
             }
-            despawn(placement);
-            this.views.remove(name);
-            this.placementNames = Set.copyOf(this.placements.keySet());
-            return Result.OK;
+            if (audience == AnimationAudience.all()) {
+                playShared(target, clip, false);
+            } else {
+                target.viewers.stream()
+                        .filter(viewer -> audience.includes(viewer.getUniqueId()))
+                        .forEach(viewer -> playFor(target, clip, viewer, false));
+            }
         });
+    }
+
+    @Override
+    public void registerSelector(String name, AudienceSelector selector) {
+        this.selectors.put(name, selector);
+    }
+
+    @Override
+    public void registerTrigger(String type, TriggerSourceFactory factory) {
+        execute(() -> {
+            this.factories.put(type, factory);
+            this.instances.values().forEach(this::startSources);
+        });
+    }
+
+    /** Whether a placement's visibility may be set to this selector. */
+    public boolean isVisibilitySelector(String selector) {
+        return selector.equals("all")
+                || this.selectors.containsKey(selector)
+                || (selector.startsWith(PERMISSION_PREFIX) && selector.length() > PERMISSION_PREFIX.length());
     }
 
     /** Plays an animation of a placement, for everyone watching it. */
     public CompletableFuture<Result> play(String name, String clip) {
         return run(() -> {
-            Placement placement = this.placements.get(name);
-            if (placement == null) {
+            Instance instance = this.instances.get(name);
+            if (instance == null) {
                 return Result.UNKNOWN_PLACEMENT;
             }
-            if (placement.handle == null || !placement.entry.model().clips().contains(clip)) {
+            if (!hasClip(instance, clip)) {
                 return Result.UNKNOWN_CLIP;
             }
-            placement.playing.add(clip);
-            placement.handle.play(clip, PlayOptions.DEFAULT, null, FrameListener.NONE);
+            instance.playing.add(clip);
+            playShared(instance, clip, false);
             return Result.OK;
         });
     }
 
-    /** Stops an animation of a placement. */
+    /** Stops an animation of a placement, however it was started. */
     public CompletableFuture<Result> stop(String name, String clip) {
         return run(() -> {
-            Placement placement = this.placements.get(name);
-            if (placement == null) {
+            Instance instance = this.instances.get(name);
+            if (instance == null) {
                 return Result.UNKNOWN_PLACEMENT;
             }
-            if (!placement.playing.remove(clip)) {
+            if (!hasClip(instance, clip)) {
                 return Result.UNKNOWN_CLIP;
             }
-            if (placement.handle != null) {
-                placement.handle.stop(clip, null);
-            }
+            instance.playing.remove(clip);
+            instance.handle.stop(clip, null);
+            instance.personal.forEach((player, clips) -> {
+                if (clips.remove(clip) && this.players.containsKey(player)) {
+                    instance.handle.stop(clip, this.players.get(player).player());
+                }
+            });
             return Result.OK;
         });
     }
 
     /** One line per placement: its name and model. */
     public CompletableFuture<List<String>> list() {
-        return run(() -> this.placements.entrySet().stream()
-                .map(e -> e.getKey() + " (" + e.getValue().model + ")")
+        return run(() -> this.instances.values().stream()
+                .filter(instance -> instance.audience == null)
+                .map(instance -> instance.name() + " (" + instance.model() + ")")
                 .toList());
     }
 
@@ -250,17 +358,36 @@ public final class AnimationService implements Listener, AutoCloseable {
         forget(event.getPlayer());
     }
 
-    /** Removes every model and stops the threads. */
+    @EventHandler
+    public void onWorldLoad(WorldLoadEvent event) {
+        if (this.paradisu.animationPlacements() != null) {
+            this.paradisu.animationPlacements().sync();
+        }
+    }
+
+    @EventHandler
+    public void onInteract(PlayerInteractEntityEvent event) {
+        EntityLayer.Target target = this.entities.target(event.getRightClicked());
+        if (target == null || event.getHand() != EquipmentSlot.HAND) {
+            return;
+        }
+        UUID player = event.getPlayer().getUniqueId();
+        execute(() -> {
+            Instance instance = this.instances.get(target.instance());
+            if (instance != null && instance.viewers.contains(event.getPlayer())) {
+                fire(instance, target.trigger(), player);
+            }
+        });
+    }
+
+    /** Removes every model and stops the threads. Main thread only. */
     @Override
     public void close() {
         if (this.snapshotTask != null) {
             this.snapshotTask.cancel();
         }
         this.loader.shutdownNow();
-        this.animation.execute(() -> {
-            this.placements.values().forEach(this::despawn);
-            this.placements.clear();
-        });
+        execute(() -> List.copyOf(this.instances.keySet()).forEach(this::discard));
         this.animation.shutdown();
         try {
             if (!this.animation.awaitTermination(2, TimeUnit.SECONDS)) {
@@ -269,88 +396,391 @@ public final class AnimationService implements Listener, AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+        this.entities.removeAll();
     }
 
     /** Main thread: copies where everyone is, then hands over to the animation thread. */
     private void snapshot() {
-        if (this.placementNames.isEmpty() || !this.updating.compareAndSet(false, true)) {
+        if (this.idle || !this.updating.compareAndSet(false, true)) {
             return;
         }
-        List<Snapshot> snapshot = new ArrayList<>();
+        Set<String> checked = this.permissions;
+        Map<UUID, PlayerSnapshot> snapshot = new HashMap<>();
         for (Player player : Bukkit.getOnlinePlayers()) {
             Location at = player.getLocation();
-            snapshot.add(new Snapshot(
-                    new ViewTracker.Viewer(
-                            player.getUniqueId(), at.getWorld().getUID(), at.getX(), at.getY(), at.getZ()),
-                    player));
+            Set<String> granted = new HashSet<>();
+            checked.stream().filter(player::hasPermission).forEach(granted::add);
+            snapshot.put(
+                    player.getUniqueId(),
+                    new PlayerSnapshot(
+                            player.getUniqueId(),
+                            player,
+                            at.getWorld().getUID(),
+                            at.getX(),
+                            at.getY(),
+                            at.getZ(),
+                            granted));
         }
-        this.animation.execute(() -> {
+        execute(() -> {
             try {
-                updateViewers(snapshot);
-            } catch (RuntimeException e) {
-                this.paradisu.logger().error("Could not update who sees the models", e);
+                update(snapshot);
             } finally {
                 this.updating.set(false);
             }
         });
     }
 
-    private void updateViewers(List<Snapshot> snapshot) {
-        snapshot.forEach(s -> this.players.put(s.viewer().id(), s.player()));
-        var update = this.views.update(snapshot.stream().map(Snapshot::viewer).toList());
-        update.hidden().forEach(sight -> hide(sight.key(), this.players.get(sight.viewer())));
-        update.visible().forEach(sight -> {
-            ModelHandle handle = this.placements.get(sight.key()).handle;
-            if (handle != null) {
-                handle.show(this.players.get(sight.viewer()));
+    private void update(Map<UUID, PlayerSnapshot> snapshot) {
+        Map<UUID, PlayerSnapshot> previous = this.players;
+        this.players = snapshot;
+        List<ViewTracker.Viewer> viewers = snapshot.values().stream()
+                .map(p -> new ViewTracker.Viewer(p.id(), p.world(), p.x(), p.y(), p.z()))
+                .toList();
+        var update = this.views.update(viewers, (player, name) -> visible(this.instances.get(name), player));
+
+        for (var sight : update.hidden()) {
+            Instance instance = this.instances.get(sight.key());
+            PlayerSnapshot player = snapshot.getOrDefault(sight.viewer(), previous.get(sight.viewer()));
+            if (player != null) {
+                hide(instance, player.player());
             }
-        });
+        }
+        Map<String, Set<Player>> seen = new HashMap<>();
+        for (var sight : update.visible()) {
+            Player player = snapshot.get(sight.viewer()).player();
+            seen.computeIfAbsent(sight.key(), key -> new HashSet<>()).add(player);
+            Instance instance = this.instances.get(sight.key());
+            if (instance.handle != null) {
+                instance.handle.show(player);
+            }
+        }
+        for (Instance instance : this.instances.values()) {
+            instance.viewers = Set.copyOf(seen.getOrDefault(instance.name(), Set.of()));
+            startLoops(instance);
+            syncEntities(instance);
+        }
+        for (var entry : this.proximity.update(viewers)) {
+            Instance instance = this.instances.get(entry.key().instance());
+            if (visible(instance, entry.viewer())) {
+                fire(instance, entry.key().trigger(), entry.viewer());
+            }
+        }
+    }
+
+    private boolean visible(Instance instance, UUID player) {
+        if (instance.audience != null) {
+            return instance.audience.includes(player);
+        }
+        return selected(instance.placement.visibleTo(), player, null);
+    }
+
+    private boolean selected(String selector, UUID player, @Nullable UUID triggering) {
+        PlayerSnapshot snapshot = this.players.get(player);
+        if (snapshot == null) {
+            return false;
+        }
+        if (selector.equals("all")) {
+            return true;
+        }
+        if (selector.equals("trigger")) {
+            return player.equals(triggering);
+        }
+        if (selector.startsWith(PERMISSION_PREFIX)) {
+            return snapshot.permissions().contains(selector.substring(PERMISSION_PREFIX.length()));
+        }
+        AudienceSelector custom = this.selectors.get(selector);
+        return custom != null && custom.includes(snapshot, triggering);
+    }
+
+    /** Looping triggers start with the first viewer, or for each viewer if only some may see them. */
+    private void startLoops(Instance instance) {
+        if (instance.handle == null || instance.viewers.isEmpty()) {
+            return;
+        }
+        for (TriggerSpec trigger : instance.triggers) {
+            if (!trigger.type().equals(TriggerSpec.LOOP) || !hasClip(instance, trigger.clip())) {
+                continue;
+            }
+            if (trigger.audience().equals("all")) {
+                if (instance.loopsStarted.add(trigger.clip())) {
+                    playShared(instance, trigger.clip(), true);
+                }
+                continue;
+            }
+            for (Player viewer : instance.viewers) {
+                Set<String> clips = instance.personal.getOrDefault(viewer.getUniqueId(), Set.of());
+                if (!clips.contains(trigger.clip())
+                        && selected(trigger.audience(), viewer.getUniqueId(), viewer.getUniqueId())) {
+                    playFor(instance, trigger.clip(), viewer, true);
+                }
+            }
+        }
+    }
+
+    private void fire(Instance instance, int index, @Nullable UUID player) {
+        if (this.instances.get(instance.name()) != instance || index >= instance.triggers.size()) {
+            return;
+        }
+        TriggerSpec trigger = instance.triggers.get(index);
+        // Nobody would see it, and the backend does not run models without viewers
+        if (instance.viewers.isEmpty() || !hasClip(instance, trigger.clip())) {
+            return;
+        }
+        AnimationData.Clip clip = instance.entry.data().clips().get(trigger.clip());
+        long length = clip == null ? 0 : clip.looping() ? Long.MAX_VALUE : clip.lengthTicks() * TICK_NANOS;
+        boolean perPlayer = trigger.audience().equals("trigger");
+        OptionalLong delay = this.gate.fire(
+                new GateKey(new TriggerKey(instance.name(), index), perPlayer ? player : null),
+                System.nanoTime(),
+                trigger,
+                length);
+        if (delay.isEmpty()) {
+            return;
+        }
+        Runnable play = () -> {
+            if (this.instances.get(instance.name()) != instance || !hasClip(instance, trigger.clip())) {
+                return;
+            }
+            if (trigger.audience().equals("all")) {
+                playShared(instance, trigger.clip(), false);
+                return;
+            }
+            instance.viewers.stream()
+                    .filter(viewer -> selected(trigger.audience(), viewer.getUniqueId(), player))
+                    .forEach(viewer -> playFor(instance, trigger.clip(), viewer, false));
+        };
+        if (delay.getAsLong() == 0) {
+            play.run();
+        } else {
+            this.animation.schedule(guard(play), delay.getAsLong(), TimeUnit.NANOSECONDS);
+        }
+    }
+
+    private static boolean hasClip(Instance instance, String clip) {
+        return instance.handle != null && instance.entry.model().clips().contains(clip);
+    }
+
+    private void playShared(Instance instance, String clip, boolean loop) {
+        instance.handle.stop(clip, null);
+        instance.handle.play(clip, new PlayOptions(1F, 0, loop), null, frames(instance, clip, null, loop));
+    }
+
+    private void playFor(Instance instance, String clip, Player player, boolean loop) {
+        instance.personal
+                .computeIfAbsent(player.getUniqueId(), id -> new HashSet<>())
+                .add(clip);
+        instance.handle.stop(clip, player);
+        instance.handle.play(clip, new PlayOptions(1F, 0, loop), player, frames(instance, clip, player, loop));
+    }
+
+    /** Plays the sounds and particles of an animation as it runs. */
+    private FrameListener frames(Instance instance, String name, @Nullable Player only, boolean loop) {
+        AnimationData.Clip clip = instance.entry.data().clips().get(name);
+        if (clip == null || clip.effects().isEmpty()) {
+            return FrameListener.NONE;
+        }
+        ModelHandle handle = instance.handle;
+        Location origin = instance.placement.location();
+        return tick -> {
+            for (EffectSpec effect : clip.effects().at(tick, loop || clip.looping())) {
+                Set<Player> viewers = instance.viewers;
+                var recipients = only == null ? viewers : viewers.contains(only) ? Set.of(only) : Set.<Player>of();
+                Vector3f at = position(handle, origin, effect.locator());
+                EffectPlayer.play(effect, recipients, at.x, at.y, at.z);
+            }
+        };
+    }
+
+    private static Vector3f position(ModelHandle handle, Location origin, @Nullable String locator) {
+        Vector3f at = origin.toVector().toVector3f();
+        Vector3f offset = locator == null ? null : handle.locator(locator);
+        return offset == null ? at : at.add(EffectPlayer.rotate(offset, origin.getYaw()));
+    }
+
+    /** Brings the clickable boxes and texts of an instance up to date. */
+    private void syncEntities(Instance instance) {
+        List<EntityLayer.Box> boxes = new ArrayList<>();
+        for (int i = 0; i < instance.triggers.size(); i++) {
+            TriggerSpec trigger = instance.triggers.get(i);
+            if (trigger.type().equals(TriggerSpec.INTERACT)) {
+                boxes.add(new EntityLayer.Box(i, instance.location(), trigger.width(), trigger.height()));
+            }
+        }
+        List<EntityLayer.Label> labels = new ArrayList<>();
+        if (instance.entry != null) {
+            for (AnimationData.Text text : instance.entry.data().texts()) {
+                Vector3f at = position(instance.handle, instance.placement.location(), text.locator());
+                Location location = instance.location();
+                location.set(at.x + text.x(), at.y + text.y(), at.z + text.z());
+                location.setYaw(0);
+                location.setPitch(0);
+                labels.add(new EntityLayer.Label(
+                        location, MiniMessage.miniMessage().deserialize(text.text())));
+            }
+        }
+        if ((boxes.isEmpty() && labels.isEmpty()) || (instance.viewers.isEmpty() && !instance.entitiesShown)) {
+            return;
+        }
+        instance.entitiesShown = !instance.viewers.isEmpty();
+        var state = new EntityLayer.State(instance.name(), boxes, labels, instance.viewers);
+        onMainThread(() -> this.entities.apply(state));
     }
 
     /** The client dropped its entities: stop counting them as shown, so the next snapshot sends them again. */
     private void forget(Player player) {
         UUID id = player.getUniqueId();
-        this.animation.execute(() -> {
-            this.views.forget(id).forEach(key -> hide(key, player));
-            this.players.remove(id);
+        execute(() -> {
+            this.views.forget(id).forEach(name -> hide(this.instances.get(name), player));
         });
     }
 
-    private void hide(String name, Player player) {
-        Placement placement = this.placements.get(name);
-        if (placement != null && placement.handle != null && player != null) {
-            placement.handle.hide(player);
+    private void hide(Instance instance, Player player) {
+        if (instance == null || instance.handle == null) {
+            return;
         }
+        Set<String> clips = instance.personal.remove(player.getUniqueId());
+        if (clips != null) {
+            clips.forEach(clip -> instance.handle.stop(clip, player));
+        }
+        instance.handle.hide(player);
     }
 
     private ModelCatalog.Diff publish(Map<String, ModelCatalog.Entry> models, double viewDistance) {
         this.views.viewDistance(viewDistance);
         ModelCatalog.Diff diff = this.catalog.publish(models);
-        for (Placement placement : this.placements.values()) {
-            if (this.catalog.get(placement.model) != placement.entry) {
-                // Whoever saw the old instance gets the new one with the next snapshot
-                despawn(placement);
-                spawn(placement);
+        for (Instance instance : this.instances.values()) {
+            if (this.catalog.get(instance.model()) != instance.entry) {
+                // Whoever saw the old model gets the new one with the next snapshot
+                despawn(instance);
+                spawnModel(instance);
             }
         }
+        refresh();
         return diff;
     }
 
-    private void spawn(Placement placement) {
-        placement.entry = this.catalog.get(placement.model);
-        if (placement.entry == null) {
-            return;
-        }
-        placement.handle = this.backend.create(placement.entry.model(), placement.location);
-        placement.playing.stream()
-                .filter(placement.entry.model().clips()::contains)
-                .forEach(clip -> placement.handle.play(clip, PlayOptions.DEFAULT, null, FrameListener.NONE));
+    private void add(Instance instance) {
+        this.instances.put(instance.name(), instance);
+        Location at = instance.placement.location();
+        this.views.put(instance.name(), at.getWorld().getUID(), at.getX(), at.getY(), at.getZ());
+        spawnModel(instance);
+        refresh();
     }
 
-    private void despawn(Placement placement) {
-        if (placement.handle != null) {
-            placement.handle.close();
-            placement.handle = null;
+    private void discard(String name) {
+        Instance instance = this.instances.remove(name);
+        if (instance == null) {
+            return;
+        }
+        despawn(instance);
+        this.views.remove(name);
+        refresh();
+    }
+
+    private void spawnModel(Instance instance) {
+        instance.entry = this.catalog.get(instance.model());
+        if (instance.entry == null) {
+            return;
+        }
+        Location at = instance.placement.location();
+        instance.handle = this.backend.create(instance.entry.model(), at);
+        List<TriggerSpec> own = instance.placement.triggers();
+        instance.triggers = own != null ? own : instance.entry.data().triggers();
+        for (int i = 0; i < instance.triggers.size(); i++) {
+            TriggerSpec trigger = instance.triggers.get(i);
+            if (trigger.type().equals(TriggerSpec.PROXIMITY)) {
+                this.proximity.put(
+                        new TriggerKey(instance.name(), i),
+                        at.getWorld().getUID(),
+                        at.getX(),
+                        at.getY(),
+                        at.getZ(),
+                        trigger.radius());
+            }
+        }
+        startSources(instance);
+        instance.playing.stream()
+                .filter(clip -> hasClip(instance, clip))
+                .forEach(clip -> playShared(instance, clip, false));
+    }
+
+    private void startSources(Instance instance) {
+        instance.sources.forEach(TriggerSource::stop);
+        instance.sources.clear();
+        for (int i = 0; i < instance.triggers.size(); i++) {
+            TriggerSpec trigger = instance.triggers.get(i);
+            TriggerSourceFactory factory = this.factories.get(trigger.type());
+            if (factory == null) {
+                continue;
+            }
+            int index = i;
+            TriggerSource source = factory.create(instance, trigger);
+            source.start(event -> execute(() -> fire(instance, index, event.player())));
+            instance.sources.add(source);
+        }
+    }
+
+    private void despawn(Instance instance) {
+        instance.sources.forEach(TriggerSource::stop);
+        instance.sources.clear();
+        for (int i = 0; i < instance.triggers.size(); i++) {
+            this.proximity.remove(new TriggerKey(instance.name(), i));
+        }
+        this.gate.forget(key -> key.trigger().instance().equals(instance.name()));
+        instance.loopsStarted.clear();
+        instance.personal.clear();
+        instance.triggers = List.of();
+        instance.entitiesShown = false;
+        instance.entry = null;
+        if (instance.handle != null) {
+            instance.handle.close();
+            instance.handle = null;
+        }
+        onMainThread(() -> this.entities.remove(instance.name()));
+    }
+
+    /** Recomputes what the main thread needs to know about the instances. */
+    private void refresh() {
+        Set<String> names = new HashSet<>();
+        Set<String> nodes = new HashSet<>();
+        for (Instance instance : this.instances.values()) {
+            List<String> selectorsUsed = new ArrayList<>();
+            selectorsUsed.add(instance.placement.visibleTo());
+            instance.triggers.forEach(trigger -> selectorsUsed.add(trigger.audience()));
+            selectorsUsed.stream()
+                    .filter(s -> s.startsWith(PERMISSION_PREFIX))
+                    .forEach(s -> nodes.add(s.substring(PERMISSION_PREFIX.length())));
+            if (instance.audience == null) {
+                names.add(instance.name());
+            }
+        }
+        this.placementNames = Set.copyOf(names);
+        this.permissions = Set.copyOf(nodes);
+        this.idle = this.instances.isEmpty();
+    }
+
+    private void onMainThread(Runnable task) {
+        // While disabling, close() cleans up directly instead
+        if (this.paradisu.isEnabled()) {
+            Bukkit.getScheduler().runTask(this.paradisu, task);
+        }
+    }
+
+    private Runnable guard(Runnable task) {
+        return () -> {
+            try {
+                task.run();
+            } catch (RuntimeException e) {
+                this.paradisu.logger().error("Animation task failed", e);
+            }
+        };
+    }
+
+    private void execute(Runnable task) {
+        try {
+            this.animation.execute(guard(task));
+        } catch (RejectedExecutionException e) {
+            // Disabled: everything has been removed already
         }
     }
 
@@ -358,8 +788,8 @@ public final class AnimationService implements Listener, AutoCloseable {
         return CompletableFuture.supplyAsync(action, this.animation);
     }
 
-    private static ExecutorService executor(String name) {
-        return Executors.newSingleThreadExecutor(
+    private static ScheduledExecutorService executor(String name) {
+        return Executors.newSingleThreadScheduledExecutor(
                 Thread.ofPlatform().name(name).daemon().factory());
     }
 }

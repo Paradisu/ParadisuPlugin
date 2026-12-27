@@ -51,7 +51,7 @@ Cloud, Hibernate, Liquibase, Configurate, and the other libraries are bundled in
   - Changes apply on every server immediately
 - Network-wide inventory, armor, off-hand and ender chest persistence, loaded on join and saved on quit, scoped by a configurable *inventory context*
 - Server session tracking
-- Animated Blockbench models (early): `/animation place <name> <model> <world> <x> <y> <z> [yaw]`, `remove`, `list`, `play <name> <clip>`, `stop <name> <clip>` and `reload`. Models come from a [model bundle](tools/animation-format/README.md) and are sent only to players nearby. Placements are not saved yet, so they are gone after a restart, and the server does not send the resource pack the models need
+- Animated Blockbench models (early): [placed models](#animated-models) from a [model bundle](tools/animation-format/README.md), sent only to players nearby, with sounds, particles and text, started by looping, proximity or click triggers. The server does not yet send the resource pack the models need
 - `/paradisu` (`about`, `reload`, `warp`)
 
 **General**
@@ -71,17 +71,31 @@ Paper servers also read `context` settings from `paradisu.yml`:
 | --- | --- |
 | `context.server` | Name recorded in session history |
 | `context.inventory` | Servers sharing the same value share saved inventories |
+| `context.animation` | Servers sharing the same value share placed animated models |
 | `context.warp` | Warp context: warps created on this server belong to it, and players warping to a warp in this context can be sent to this server |
 
 `warps.rate-limit` in `paradisu.yml` controls the `/warp` rate limit: `burst` (warps allowed in quick succession, default 3), `refill-seconds` (time to regain one, 5), `base-timeout-seconds` (first lockout, 10; doubles with every repeat), `max-timeout-seconds` (600) and `strike-decay-seconds` (rest time after which one repeat is forgiven, 300). Changes apply on `/paradisu reload`, which also clears current lockouts.
 
-`animations` in the Paper `paradisu.yml` controls the animated models: `enabled` (default true, needs a restart), `bundle` (an http(s) URL or a file path relative to the plugin folder; empty by default, meaning no models. A download that fails falls back to the last good one) and `view-distance` (blocks, default 48). `/paradisu reload` and `/animation reload` apply the last two; only models that changed are replaced.
+### Animated models
+
+| Command | Does |
+| --- | --- |
+| `/animation place <name> <model> <world> <x> <y> <z> [yaw]` | Saves and shows a model |
+| `/animation movehere <name>` | Moves it to you |
+| `/animation remove <name>` | Deletes it |
+| `/animation list` | Lists placements |
+| `/animation visible <name> <selector>` | Who sees it: `all` or `permission:<node>` (other plugins can add selectors). Players outside it are sent no model, text, sound or particles |
+| `/animation triggers <name> <json\|default>` | Replaces the model's [triggers](tools/animation-format/README.md#triggers-and-text) |
+| `/animation play\|stop <name> <clip>` | Plays or stops an animation by hand |
+| `/animation reload` | Loads the model bundle and placements again |
+
+Each needs the permission `paradisu.animation.<subcommand>`.
+
+Placements are saved in the database. Servers with the same `context.animation` share them, and a change applies on all of them immediately; triggers run on each server separately.
+
+`animations` in the Paper `paradisu.yml` controls the system: `enabled` (default true, needs a restart), `bundle` (an http(s) URL or a file path relative to the plugin folder; empty by default, meaning no models. A download that fails falls back to the last good one) and `view-distance` (blocks, default 48). `/paradisu reload` applies the last two; only models that changed are replaced.
 
 BetterModel should build no models or pack of its own here: see the [settings used in development](.mcdevtools/templates/plugins/bettermodel/paper/config.yml). Its `pack.rotation-mode` must be `FREE`.
-
-### Animation permissions
-
-`paradisu.animation.place`, `.remove`, `.list`, `.play`, `.stop` and `.reload` each allow the `/animation` subcommand of the same name.
 
 ### Warp permissions
 

@@ -2,11 +2,11 @@ import type { ExtensionApi } from '@mcdevtools/cli/extension';
 
 /**
  * Template variables the Paradisu preset configs use (`.mcdevtools/templates/**`): the per-server context
- * (server / warp / inventory), the proxy's and Limbo's public addresses, and the project name for the MOTDs.
+ * (server / warp / inventory / animation), the proxy's and Limbo's public addresses, and the project name for the MOTDs.
  */
 export function registerContextVars(api: ExtensionApi): void {
   api.registerTemplateVars((config, instance, base) => {
-    const context = (instance.config.extra.context ?? {}) as { server?: string; warp?: string; inventory?: string };
+    const context = (instance.config.extra.context ?? {}) as { server?: string; warp?: string; inventory?: string; animation?: string };
     const named = (name: string) => config.instances.find((candidate) => candidate.name === name);
     const proxy = named('proxy');
     const limbo = named('limbo');
@@ -21,6 +21,7 @@ export function registerContextVars(api: ExtensionApi): void {
       CONTEXT_SERVER: context.server ?? '',
       CONTEXT_WARP: context.warp ?? '',
       CONTEXT_INVENTORY: context.inventory ?? '',
+      CONTEXT_ANIMATION: context.animation ?? 'paradisu',
       PROXY_PUBLIC_HOST: proxyAddress.host,
       PROXY_PUBLIC_PORT: proxyAddress.port,
       LIMBO_PORT: String(limbo?.port ?? ''),

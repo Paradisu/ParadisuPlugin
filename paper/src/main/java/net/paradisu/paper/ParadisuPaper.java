@@ -23,6 +23,7 @@ import net.paradisu.core.ParadisuPlugin;
 import net.paradisu.core.database.DatabaseSession;
 import net.paradisu.core.locale.TranslationManager;
 import net.paradisu.paper.animation.AnimationService;
+import net.paradisu.paper.animation.PlacementRepository;
 import net.paradisu.paper.animation.backend.bettermodel.BetterModelBackend;
 import net.paradisu.paper.commands.PaperCommandRegistrar;
 import net.paradisu.paper.config.PaperConfigManager;
@@ -56,6 +57,8 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
     private PaperMessagingManager messagingManager;
     /** Null if animations are disabled or BetterModel is missing. */
     private AnimationService animationService;
+
+    private PlacementRepository animationPlacements;
 
     @Override
     public void onLoad() {
@@ -95,6 +98,8 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
                 if (Bukkit.getPluginManager().isPluginEnabled("BetterModel")) {
                     this.animationService = new AnimationService(this, new BetterModelBackend());
                     this.animationService.start();
+                    this.animationPlacements = new PlacementRepository(this, this.animationService);
+                    this.animationPlacements.sync();
                 } else {
                     this.logger.info("BetterModel is not enabled, so animations are disabled");
                 }
@@ -236,6 +241,15 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
         return animationService;
     }
 
+    /**
+     * Returns the saved animation placements.
+     *
+     * @return the repository, or null if animations are unavailable
+     */
+    public PlacementRepository animationPlacements() {
+        return animationPlacements;
+    }
+
     /** Reloads the plugin. */
     @Override
     public void reload() {
@@ -245,6 +259,7 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
         this.warpManager.reloadRateLimiter();
         if (this.animationService != null) {
             this.animationService.reload();
+            this.animationPlacements.sync();
         }
         logger().info("Reloaded Paradisu Paper plugin");
     }

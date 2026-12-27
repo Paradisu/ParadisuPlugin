@@ -17,6 +17,7 @@
 
 package net.paradisu.paper.animation.backend.bettermodel;
 
+import kr.toxicity.model.api.animation.AnimationIterator;
 import kr.toxicity.model.api.animation.AnimationModifier;
 import kr.toxicity.model.api.bone.RenderedBone;
 import kr.toxicity.model.api.bukkit.platform.BukkitAdapter;
@@ -123,6 +124,9 @@ public final class BetterModelBackend implements ModelBackend {
         public void play(String clip, PlayOptions options, @Nullable Player onlyFor, FrameListener frames) {
             AnimationModifier.Builder modifier =
                     AnimationModifier.builder().speed(options.speed()).priority(options.priority());
+            if (options.loop()) {
+                modifier.type(AnimationIterator.Type.LOOP);
+            }
             if (onlyFor != null) {
                 modifier.player(BukkitAdapter.adapt(onlyFor));
             }

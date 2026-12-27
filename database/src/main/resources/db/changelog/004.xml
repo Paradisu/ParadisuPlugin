@@ -1,0 +1,58 @@
+<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:ext="http://www.liquibase.org/xml/ns/dbchangelog-ext"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog-ext https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-ext.xsd
+                        http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="8" author="paradisu">
+        <createTable tableName="ANIMATION_INSTANCES">
+            <column name="id" type="UUID">
+                <constraints primaryKey="true" nullable="false" />
+            </column>
+            <column name="name" type="VARCHAR(255)">
+                <constraints nullable="false" />
+            </column>
+            <column name="context" type="VARCHAR(255)">
+                <constraints nullable="false" />
+            </column>
+            <column name="model" type="VARCHAR(255)">
+                <constraints nullable="false" />
+            </column>
+            <column name="world" type="VARCHAR(255)">
+                <constraints nullable="false" />
+            </column>
+            <column name="x" type="DOUBLE">
+                <constraints nullable="false" />
+            </column>
+            <column name="y" type="DOUBLE">
+                <constraints nullable="false" />
+            </column>
+            <column name="z" type="DOUBLE">
+                <constraints nullable="false" />
+            </column>
+            <column name="yaw" type="FLOAT">
+                <constraints nullable="false" />
+            </column>
+            <column name="pitch" type="FLOAT">
+                <constraints nullable="false" />
+            </column>
+            <column name="scale" type="FLOAT">
+                <constraints nullable="false" />
+            </column>
+            <column name="visible_to" type="VARCHAR(255)">
+                <constraints nullable="false" />
+            </column>
+            <column name="triggers" type="TEXT" />
+            <column name="enabled" type="BOOLEAN">
+                <constraints nullable="false" />
+            </column>
+        </createTable>
+        <addUniqueConstraint
+            constraintName="uq_animation_instance_name_context"
+            tableName="ANIMATION_INSTANCES"
+            columnNames="name, context" />
+    </changeSet>
+
+</databaseChangeLog>

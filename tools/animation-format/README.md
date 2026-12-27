@@ -22,6 +22,28 @@ their form. `build` replaces `<pack dir>/assets/paradisu_models` and nothing els
 | Bundle `<model>/model.bbmodel` | The model without its effects track, for BetterModel |
 | Bundle `<model>/animation.json` | Sound and particle keyframes by tick, default triggers and text displays |
 
+## Triggers and text
+
+A model carries defaults in the `paradisu` key of its `.bbmodel`, which the exporter copies to `animation.json`:
+
+```json
+"paradisu": {
+  "triggers": [{ "type": "proximity", "clip": "open", "radius": 4, "cooldown": 5 }],
+  "textDisplays": [{ "text": "<gold>Ticket booth", "locator": "sign", "offset": [0, 0.5, 0] }]
+}
+```
+
+| Trigger key | Meaning | Default |
+| --- | --- | --- |
+| `type` | `loop` (runs while someone watches), `proximity` (a player comes within `radius`), `interact` (a player right-clicks a `width` x `height` box), or a type registered by another plugin | required |
+| `clip` | The animation | required |
+| `audience` | Who sees and hears it: `all`, `trigger` (the player who caused it), `permission:<node>` | `all` |
+| `cooldown` | Seconds before it can fire again | `0` |
+| `mode` | While the animation still runs: `restart`, `ignore` or `queue` | `restart` |
+| `radius`, `width`, `height` | Blocks | `5`, `1`, `2` |
+
+Text is MiniMessage. It stays at the model's position, or at a `locator` (a bone name), plus `offset` in blocks.
+
 ## Not supported yet
 
 Meshes and texture variations (`:` in a texture name) are errors.

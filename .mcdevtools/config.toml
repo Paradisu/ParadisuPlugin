@@ -133,7 +133,7 @@ memory = "2G"
 try = true
 world_preset = "redstone_ready"  # or "void" or "default"
 first_start_commands = []
-context = { server = "lobby", warp = "paradisu", inventory = "paradisu" }
+context = { server = "lobby", warp = "paradisu", inventory = "paradisu", animation = "paradisu" }
 
 [[instances]]
 name = "creative"
@@ -146,7 +146,7 @@ memory = "2G"
 try = true
 world_preset = "redstone_ready"
 first_start_commands = []
-context = { server = "creative", warp = "creative", inventory = "creative" }
+context = { server = "creative", warp = "creative", inventory = "creative", animation = "paradisu" }
 
 # Plugins: source = "modrinth" | "url" | "local"; platforms = ["paper", "velocity"]
 # Preset configs live in .mcdevtools/templates/plugins/<key>/<platform>/ and land in plugins/<config_dir>/.

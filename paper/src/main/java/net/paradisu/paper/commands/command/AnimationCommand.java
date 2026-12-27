@@ -22,6 +22,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.JoinConfiguration;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+import net.paradisu.core.animation.TriggerSpec;
 import net.paradisu.core.locale.Messages;
 import net.paradisu.paper.ParadisuPaper;
 import net.paradisu.paper.animation.AnimationService;
@@ -31,6 +32,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 import org.incendo.cloud.bukkit.parser.WorldParser;
 import org.incendo.cloud.context.CommandContext;
 import org.incendo.cloud.description.Description;
@@ -102,6 +104,44 @@ public class AnimationCommand extends AbstractPaperCommand {
                         suggest(this.animations::placementNames))
                 .handler(this::remove));
 
+        this.commandManager.command(root.literal("movehere")
+                .permission("paradisu.animation.movehere")
+                .commandDescription(Description.of(text.movehere().helpMsg()))
+                .required(
+                        "name",
+                        StringParser.stringParser(),
+                        Description.of(text.movehere().helpArgs().get(0)),
+                        suggest(this.animations::placementNames))
+                .handler(this::movehere));
+
+        this.commandManager.command(root.literal("visible")
+                .permission("paradisu.animation.visible")
+                .commandDescription(Description.of(text.visible().helpMsg()))
+                .required(
+                        "name",
+                        StringParser.stringParser(),
+                        Description.of(text.visible().helpArgs().get(0)),
+                        suggest(this.animations::placementNames))
+                .required(
+                        "selector",
+                        StringParser.greedyStringParser(),
+                        Description.of(text.visible().helpArgs().get(1)))
+                .handler(this::visible));
+
+        this.commandManager.command(root.literal("triggers")
+                .permission("paradisu.animation.triggers")
+                .commandDescription(Description.of(text.triggers().helpMsg()))
+                .required(
+                        "name",
+                        StringParser.stringParser(),
+                        Description.of(text.triggers().helpArgs().get(0)),
+                        suggest(this.animations::placementNames))
+                .required(
+                        "json",
+                        StringParser.greedyStringParser(),
+                        Description.of(text.triggers().helpArgs().get(1)))
+                .handler(this::triggers));
+
         this.commandManager.command(root.literal("list")
                 .permission("paradisu.animation.list")
                 .commandDescription(Description.of(text.list().helpMsg()))
@@ -157,12 +197,13 @@ public class AnimationCommand extends AbstractPaperCommand {
                 context.<Float>optional("yaw").orElse(0F),
                 0F);
         var output = paradisu.messagesConfig().commands().animation().place().output();
-        reply(this.animations.place(name, model, location), result -> {
+        this.paradisu.animationPlacements().create(name, model, location).thenAccept(result -> {
             String message =
                     switch (result) {
                         case OK -> output.get(0);
                         case NAME_TAKEN -> output.get(1);
-                        default -> output.get(2);
+                        case UNKNOWN_MODEL -> output.get(2);
+                        default -> output.get(3);
                     };
             Messages.sendPrefixed(
                     sender, message, Placeholder.unparsed("name", name), Placeholder.unparsed("model", model));
@@ -170,15 +211,83 @@ public class AnimationCommand extends AbstractPaperCommand {
     }
 
     private void remove(CommandContext<CommandSourceStack> context) {
-        CommandSender sender = context.sender().getSender();
         String name = context.get("name");
         var output = paradisu.messagesConfig().commands().animation().remove().output();
-        reply(
-                this.animations.remove(name),
-                result -> Messages.sendPrefixed(
-                        sender,
-                        output.get(result == AnimationService.Result.OK ? 0 : 1),
-                        Placeholder.unparsed("name", name)));
+        saved(context, this.paradisu.animationPlacements().delete(name), output, name);
+    }
+
+    private void movehere(CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.sender().getSender();
+        String name = context.get("name");
+        var output = paradisu.messagesConfig().commands().animation().movehere().output();
+        if (!(sender instanceof Player player)) {
+            Messages.sendPrefixed(sender, output.get(2));
+            return;
+        }
+        Location at = player.getLocation();
+        saved(
+                context,
+                this.paradisu.animationPlacements().update(name, row -> {
+                    row.world(at.getWorld().getName());
+                    row.x(at.getX());
+                    row.y(at.getY());
+                    row.z(at.getZ());
+                    row.yaw(at.getYaw());
+                }),
+                output,
+                name);
+    }
+
+    private void visible(CommandContext<CommandSourceStack> context) {
+        String name = context.get("name");
+        String selector = context.get("selector");
+        var output = paradisu.messagesConfig().commands().animation().visible().output();
+        if (!this.animations.isVisibilitySelector(selector)) {
+            Messages.sendPrefixed(context.sender().getSender(), output.get(2), Placeholder.unparsed("value", selector));
+            return;
+        }
+        saved(context, this.paradisu.animationPlacements().update(name, row -> row.visibleTo(selector)), output, name);
+    }
+
+    private void triggers(CommandContext<CommandSourceStack> context) {
+        String name = context.get("name");
+        String input = context.get("json");
+        var output = paradisu.messagesConfig().commands().animation().triggers().output();
+        String json = input.equals("default") ? null : input;
+        if (json != null) {
+            try {
+                TriggerSpec.parseList(json);
+            } catch (IllegalArgumentException e) {
+                Messages.sendPrefixed(
+                        context.sender().getSender(), output.get(2), Placeholder.unparsed("value", e.getMessage()));
+                return;
+            }
+        }
+        saved(context, this.paradisu.animationPlacements().update(name, row -> row.triggers(json)), output, name);
+    }
+
+    /** Answers a change of a placement: success, unknown placement, or a failure. */
+    private void saved(
+            CommandContext<CommandSourceStack> context,
+            CompletableFuture<AnimationService.Result> future,
+            List<String> output,
+            String name) {
+        CommandSender sender = context.sender().getSender();
+        String failed = paradisu.messagesConfig()
+                .commands()
+                .animation()
+                .place()
+                .output()
+                .get(3);
+        future.thenAccept(result -> {
+            String message =
+                    switch (result) {
+                        case OK -> output.get(0);
+                        case UNKNOWN_PLACEMENT -> output.get(1);
+                        default -> failed;
+                    };
+            Messages.sendPrefixed(sender, message, Placeholder.unparsed("name", name));
+        });
     }
 
     private void list(CommandContext<CommandSourceStack> context) {

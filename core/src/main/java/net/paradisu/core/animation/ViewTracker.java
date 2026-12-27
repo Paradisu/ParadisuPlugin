@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiPredicate;
 
 /**
  * Decides who sees what. Something becomes visible within the view distance, and stays visible until the viewer is
@@ -83,6 +84,14 @@ public final class ViewTracker<K> {
 
     /** @param viewers all players; anyone missing stops seeing everything */
     public Update<K> update(Collection<Viewer> viewers) {
+        return update(viewers, (viewer, key) -> true);
+    }
+
+    /**
+     * @param viewers all players; anyone missing stops seeing everything
+     * @param allowed whether a player may see something at all
+     */
+    public Update<K> update(Collection<Viewer> viewers, BiPredicate<UUID, K> allowed) {
         List<Sight<K>> visible = new ArrayList<>();
         List<Sight<K>> hidden = new ArrayList<>();
         Map<UUID, Set<K>> next = new HashMap<>();
@@ -95,6 +104,7 @@ public final class ViewTracker<K> {
                     now.add(key);
                 }
             }
+            now.removeIf(key -> !allowed.test(v.id(), key));
             now.forEach(key -> visible.add(new Sight<>(v.id(), key)));
             if (!now.isEmpty()) {
                 next.put(v.id(), now);

@@ -22,7 +22,8 @@ package net.paradisu.paper.animation.api;
  *
  * @param speed 1 is the speed it was made at
  * @param priority a higher priority wins where two animations move the same bone
+ * @param loop starts over until stopped, even if the animation does not say so
  */
-public record PlayOptions(float speed, int priority) {
-    public static final PlayOptions DEFAULT = new PlayOptions(1F, 0);
+public record PlayOptions(float speed, int priority, boolean loop) {
+    public static final PlayOptions DEFAULT = new PlayOptions(1F, 0, false);
 }

@@ -84,6 +84,61 @@ public final class MessagesConfig {
             private Play play = new Play();
             private Stop stop = new Stop();
             private Reload reload = new Reload();
+            private Movehere movehere = new Movehere();
+            private Visible visible = new Visible();
+            private Triggers triggers = new Triggers();
+
+            @Getter
+            @ConfigSerializable
+            public static final class Movehere {
+                @Setting("help-msg")
+                private String helpMsg = "<lang:paradisu.command.help.animation.movehere>";
+
+                @Setting("help-args")
+                private List<String> helpArgs = List.of("<lang:paradisu.command.help.animation.movehere.0>");
+
+                @Setting("output")
+                private List<String> output = List.of(
+                        "<lang:paradisu.command.output.animation.movehere.0:'<gold><name>'>",
+                        "<lang:paradisu.command.output.animation.movehere.1:'<gold><name>'>",
+                        "<lang:paradisu.command.output.animation.movehere.2>");
+            }
+
+            @Getter
+            @ConfigSerializable
+            public static final class Visible {
+                @Setting("help-msg")
+                private String helpMsg = "<lang:paradisu.command.help.animation.visible>";
+
+                @Setting("help-args")
+                private List<String> helpArgs = List.of(
+                        "<lang:paradisu.command.help.animation.visible.0>",
+                        "<lang:paradisu.command.help.animation.visible.1>");
+
+                @Setting("output")
+                private List<String> output = List.of(
+                        "<lang:paradisu.command.output.animation.visible.0:'<gold><name>'>",
+                        "<lang:paradisu.command.output.animation.visible.1:'<gold><name>'>",
+                        "<lang:paradisu.command.output.animation.visible.2:'<gold><value>'>");
+            }
+
+            @Getter
+            @ConfigSerializable
+            public static final class Triggers {
+                @Setting("help-msg")
+                private String helpMsg = "<lang:paradisu.command.help.animation.triggers>";
+
+                @Setting("help-args")
+                private List<String> helpArgs = List.of(
+                        "<lang:paradisu.command.help.animation.triggers.0>",
+                        "<lang:paradisu.command.help.animation.triggers.1>");
+
+                @Setting("output")
+                private List<String> output = List.of(
+                        "<lang:paradisu.command.output.animation.triggers.0:'<gold><name>'>",
+                        "<lang:paradisu.command.output.animation.triggers.1:'<gold><name>'>",
+                        "<lang:paradisu.command.output.animation.triggers.2:'<gold><value>'>");
+            }
 
             @Getter
             @ConfigSerializable
@@ -105,7 +160,8 @@ public final class MessagesConfig {
                 private List<String> output = List.of(
                         "<lang:paradisu.command.output.animation.place.0:'<gold><name>':'<gold><model>'>",
                         "<lang:paradisu.command.output.animation.place.1:'<gold><name>'>",
-                        "<lang:paradisu.command.output.animation.place.2:'<gold><model>'>");
+                        "<lang:paradisu.command.output.animation.place.2:'<gold><model>'>",
+                        "<lang:paradisu.command.output.animation.place.3>");
             }
 
             @Getter

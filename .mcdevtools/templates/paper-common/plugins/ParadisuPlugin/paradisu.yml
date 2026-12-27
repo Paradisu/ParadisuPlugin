@@ -4,6 +4,7 @@ context:
   server: ${CONTEXT_SERVER}
   warp: ${CONTEXT_WARP}
   inventory: ${CONTEXT_INVENTORY}
+  animation: ${CONTEXT_ANIMATION}
 database:
   url: '${DB_URL}'
   username: '${DB_USER}'
