@@ -4,7 +4,7 @@
  */
 import { zipSync, strToU8 } from 'fflate';
 import { extractEffects, FORMAT_VERSION, type EffectOptions } from './effects.ts';
-import { boneModel, itemDefinition } from './geometry.ts';
+import { boneModel, boneScale, itemDefinition } from './geometry.ts';
 import { parseModel } from './model.ts';
 import { isItemBone, NAME_PATTERN } from './names.ts';
 import type { BBModel, Issue } from './types.ts';
@@ -13,6 +13,9 @@ export type { AnimationData, BBModel, EffectKeyframe, Issue } from './types.ts';
 export { FORMAT_VERSION };
 
 export const DEFAULT_NAMESPACE = 'paradisu_models';
+
+/** The pack format of Minecraft 26.3 (`version.json` of the server jar). Update it with Minecraft. */
+export const PACK_FORMAT: [number, number] = [97, 1];
 
 export interface ExportOptions extends EffectOptions {
   /** Pack namespace. Previews use their own so they never replace live assets. */
@@ -75,6 +78,16 @@ export async function exportModel(fileName: string, source: string, options: Exp
     return result;
   }
   const parsed = parseModel(model, issues);
+  // The server plays keyframes only, so bones moved by inverse kinematics would stand still
+  for (const element of model.elements ?? []) {
+    const { type, name, ik_target } = element as { type?: string; name?: string; ik_target?: string };
+    if (type === 'null_object' && ik_target) {
+      issues.push({
+        severity: 'error',
+        message: `Null object \`${name}\` uses inverse kinematics: bake it into keyframes in Blockbench first`,
+      });
+    }
+  }
   const stripped = extractEffects(model, options, issues);
   if (issues.some(i => i.severity === 'error')) return result;
 
@@ -90,6 +103,7 @@ export async function exportModel(fileName: string, source: string, options: Exp
     if (isItemBone(bone.name)) continue;
     const blockModel = boneModel(bone, parsed.textures, textureRef);
     if (!blockModel) continue;
+    stripped.data.bones[bone.name] = boneScale(bone);
     result.pack.set(`${assets}/models/${name}/${bone.name}.json`, json(blockModel));
     result.pack.set(`${assets}/items/${name}/${bone.name}.json`, json(itemDefinition(`${namespace}:${name}/${bone.name}`)));
   }
@@ -116,4 +130,14 @@ export function buildBundle(models: ExportedModel[]): Uint8Array {
   // Local time on purpose: zip stores it without a zone, so this writes the same bytes everywhere
   const mtime = new Date(2000, 0, 1);
   return zipSync(Object.fromEntries([...files].sort(([a], [b]) => (a < b ? -1 : 1))), { mtime, level: 6 });
+}
+
+/** Zips pack files by path, adding a `pack.mcmeta` if there is none. The same files always give the same bytes. */
+export function buildPackZip(files: Map<string, Uint8Array>, description: string): Uint8Array {
+  const all = new Map(files);
+  if (!all.has('pack.mcmeta')) {
+    all.set('pack.mcmeta', strToU8(JSON.stringify({ pack: { description, min_format: PACK_FORMAT, max_format: PACK_FORMAT } })));
+  }
+  // Local time on purpose: zip stores it without a zone, so this writes the same bytes everywhere
+  return zipSync(Object.fromEntries([...all].sort(([a], [b]) => (a < b ? -1 : 1))), { mtime: new Date(2000, 0, 1), level: 6 });
 }

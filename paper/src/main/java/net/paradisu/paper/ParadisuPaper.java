@@ -22,9 +22,9 @@ import io.papermc.paper.command.brigadier.CommandSourceStack;
 import net.paradisu.core.ParadisuPlugin;
 import net.paradisu.core.database.DatabaseSession;
 import net.paradisu.core.locale.TranslationManager;
+import net.paradisu.packets.DisplayPackets;
 import net.paradisu.paper.animation.AnimationService;
 import net.paradisu.paper.animation.PlacementRepository;
-import net.paradisu.paper.animation.backend.bettermodel.BetterModelBackend;
 import net.paradisu.paper.animation.preview.PreviewServer;
 import net.paradisu.paper.commands.PaperCommandRegistrar;
 import net.paradisu.paper.config.PaperConfigManager;
@@ -56,7 +56,7 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
     private SafeItemSerializer safeItemSerializer;
     private WarpManager warpManager;
     private PaperMessagingManager messagingManager;
-    /** Null if animations are disabled or BetterModel is missing. */
+    /** Null if animations are disabled or the server's Minecraft version is not supported. */
     private AnimationService animationService;
 
     private PlacementRepository animationPlacements;
@@ -97,17 +97,13 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
             this.warpManager = new WarpManager(this);
             this.warpManager.syncWarps();
 
-            if (this.paradisuConfig().animations().enabled()) {
-                if (Bukkit.getPluginManager().isPluginEnabled("BetterModel")) {
-                    this.animationService = new AnimationService(this, new BetterModelBackend());
-                    this.animationService.start();
-                    this.animationPlacements = new PlacementRepository(this, this.animationService);
-                    this.animationPlacements.sync();
-                    this.previewServer = new PreviewServer(this, this.animationService);
-                    this.previewServer.start();
-                } else {
-                    this.logger.info("BetterModel is not enabled, so animations are disabled");
-                }
+            if (this.paradisuConfig().animations().enabled() && animationPacketsWork()) {
+                this.animationService = new AnimationService(this);
+                this.animationService.start();
+                this.animationPlacements = new PlacementRepository(this, this.animationService);
+                this.animationPlacements.sync();
+                this.previewServer = new PreviewServer(this, this.animationService);
+                this.previewServer.start();
             }
 
             this.commandManager = PaperCommandManager.builder()
@@ -235,6 +231,18 @@ public class ParadisuPaper extends JavaPlugin implements ParadisuPlugin<BukkitCo
      */
     public PaperMessagingManager messagingManager() {
         return messagingManager;
+    }
+
+    /** Animations draw with packets made for one Minecraft version, which another one may not have. */
+    private boolean animationPacketsWork() {
+        try {
+            DisplayPackets.probe();
+            return true;
+        } catch (LinkageError | RuntimeException e) {
+            this.logger.warn("Animations are disabled, they do not work with Minecraft " + Bukkit.getMinecraftVersion()
+                    + ": " + e);
+            return false;
+        }
     }
 
     /**

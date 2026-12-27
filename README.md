@@ -22,9 +22,10 @@ The two sides communicate through [ConnectorPlugin](https://github.com/Phoenix61
 - [ConnectorPlugin](https://github.com/Phoenix616/ConnectorPlugin) on the proxy and on every backend server (required dependency). The Redis or MQTT messenger is recommended: with the plugin message messenger, a server with no players online cannot send heartbeats, so it is not used as a warp destination until someone joins it
 - [LuckPerms](https://github.com/LuckPerms/LuckPerms) (used for permissions and rank prefixes)
 - A PostgreSQL database
-- [BetterModel](https://modrinth.com/plugin/bettermodel) 3.9.0 on Paper servers that show animated models (optional; without it only the animation system is off)
 
-Cloud, Hibernate, Liquibase, Configurate, and the other libraries are bundled into the jar.
+Cloud, Hibernate, Liquibase, Configurate, and the other libraries are bundled into the jar, including [BetterModel](https://github.com/toxicity188/BetterModel)'s library (MIT) for reading animated models. The BetterModel plugin is not needed.
+
+Animated models draw with packets made for one Minecraft version. On a server running a version they do not work with, the plugin logs that once and only the animation system is off.
 
 ## Features
 
@@ -93,6 +94,8 @@ Each needs the permission `paradisu.animation.<subcommand>`.
 
 Placements are saved in the database. Servers with the same `context.animation` share them, and a change applies on all of them immediately; triggers run on each server separately.
 
+The Velocity `paradisu.yml` has `local-files` (`port`, `bind`, `files`; off by default), which serves the listed files over HTTP. The dev network uses it for the sample model pack; production packs belong on a real web server.
+
 `animations` in the Paper `paradisu.yml` controls the system: `enabled` (default true, needs a restart), `bundle` (an http(s) URL or a file path relative to the plugin folder; empty by default, meaning no models. A download that fails falls back to the last good one) and `view-distance` (blocks, default 48). `/paradisu reload` applies the last two; only models that changed are replaced.
 
 #### Previewing from Blockbench
@@ -115,8 +118,6 @@ animations:
 `/animation pair` gives a one-time code for Blockbench. Removing the permission ends the session. `/paradisu reload` applies these settings.
 
 For artists who are not on the server's machine, keep `bind` on `127.0.0.1` and put a TLS reverse proxy (`wss://`) in front, one path per server. Behind a proxy every artist shares one address, so they also share the limit on pairing attempts. Blockbench and Minecraft must run on the same computer: the client downloads the preview pack from Blockbench.
-
-BetterModel should build no models or pack of its own here: see the [settings used in development](.mcdevtools/templates/plugins/bettermodel/paper/config.yml). Its `pack.rotation-mode` must be `FREE`.
 
 ### Warp permissions
 

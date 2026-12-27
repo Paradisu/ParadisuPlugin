@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AnimationBundleTest {
     private static final String MANIFEST =
-            "{\"formatVersion\":1,\"models\":{\"cube\":{\"packHash\":\"p\",\"dataHash\":\"d\"}}}";
+            "{\"formatVersion\":2,\"models\":{\"cube\":{\"packHash\":\"p\",\"dataHash\":\"d\"}}}";
 
     private static byte[] zip(String manifest, String... paths) throws IOException {
         Map<String, String> files = new LinkedHashMap<>();
@@ -53,7 +53,7 @@ class AnimationBundleTest {
 
     @Test
     void refusesOtherFormats() throws IOException {
-        byte[] future = zip("{\"formatVersion\":2,\"models\":{}}");
+        byte[] future = zip("{\"formatVersion\":1,\"models\":{}}");
         assertThrows(IOException.class, () -> AnimationBundle.read(future));
         assertThrows(IOException.class, () -> AnimationBundle.read(new byte[] {1, 2, 3}));
         assertThrows(IOException.class, () -> AnimationBundle.read(zip("[]")));

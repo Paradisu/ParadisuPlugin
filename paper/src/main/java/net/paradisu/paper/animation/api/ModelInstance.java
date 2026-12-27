@@ -17,15 +17,16 @@
 
 package net.paradisu.paper.animation.api;
 
+import net.paradisu.core.animation.pose.BakedModel;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
-import org.jetbrains.annotations.Nullable;
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-/** One instance of a model in the world. Used from the animation thread only, except {@link #locator}. */
-public interface ModelHandle extends AutoCloseable {
-    /** Shows the model to a player. Does nothing if they already see it, so it is safe to call repeatedly. */
+/** One model in the world. Used from the animation thread only. */
+public interface ModelInstance extends AutoCloseable {
+    /** Shows the model to a player. Does nothing if they already see it. */
     void show(Player viewer);
 
     /** Removes the model from a player's view. */
@@ -34,30 +35,29 @@ public interface ModelHandle extends AutoCloseable {
     /**
      * Moves and turns the model.
      *
-     * @param location the new position
-     * @param rotation extra rotation of every bone, which unlike a location can roll
+     * @param location the new position and direction
+     * @param rotation extra rotation on top of the direction, which unlike a location can roll
      */
     void move(Location location, Quaternionf rotation);
 
     /**
-     * Plays an animation of the model, looping or not as the animation says.
+     * Plays an animation of the model, replacing a playback of the same one.
      *
      * @param clip the animation's name
      * @param options how to play it
-     * @param onlyFor the only player to see it, or null for everyone watching the model
-     * @param frames told of every tick of the playback, until it is stopped
+     * @param onlyFor the only player to see it, who then sees none of the shared animations until it ends, or null for
+     *     everyone
+     * @return the playback
+     * @throws IllegalArgumentException if the model has no such animation
      */
-    void play(String clip, PlayOptions options, @Nullable Player onlyFor, FrameListener frames);
+    Playback play(String clip, PlayOptions options, @Nullable Player onlyFor);
 
-    /**
-     * @param clip the animation's name
-     * @param onlyFor the player it was played for, or null for the shared playback
-     */
-    void stop(String clip, @Nullable Player onlyFor);
+    /** Continues with another baking of the model, at the same time in its animations. */
+    void swap(BakedModel model);
 
-    /** @return where a bone currently is relative to the model's position, or null if there is no such bone */
+    /** @return where a bone is now, relative to the model's position, or null if there is no such bone */
     @Nullable
-    Vector3f locator(String name);
+    Vector3f locator(String bone);
 
     /** Removes the model for everyone. */
     @Override

@@ -19,10 +19,8 @@ package net.paradisu.paper.animation;
 
 import net.paradisu.core.animation.AnimationBundle;
 import net.paradisu.core.animation.AnimationData;
-import net.paradisu.paper.animation.api.CompiledModel;
-import net.paradisu.paper.animation.api.ModelBackend;
-import net.paradisu.paper.animation.api.ModelCompileException;
-import net.paradisu.paper.animation.api.ModelSource;
+import net.paradisu.core.animation.bake.ModelBaker;
+import net.paradisu.core.animation.pose.BakedModel;
 
 import java.io.IOException;
 import java.util.HashSet;
@@ -31,13 +29,18 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Consumer;
 
-/** The compiled models. Readable from any thread. */
+/** The baked models. Readable from any thread. */
 public final class ModelCatalog {
     /** The resource pack namespace the exporter writes live models to. */
     public static final String NAMESPACE = "paradisu_models";
 
-    /** A compiled model and the hashes of what it was compiled from. */
-    public record Entry(String packHash, String dataHash, CompiledModel model, AnimationData data) {}
+    /**
+     * A baked model and the hashes of what it was baked from.
+     *
+     * @param namespace the resource pack namespace holding its item models
+     */
+    public record Entry(
+            String packHash, String dataHash, String namespace, String name, BakedModel model, AnimationData data) {}
 
     /** The names of the models that differ between two catalogs. */
     public record Diff(Set<String> added, Set<String> changed, Set<String> removed) {}
@@ -55,15 +58,14 @@ public final class ModelCatalog {
     }
 
     /**
-     * Compiles the models of a bundle which differ from the current ones. A model that does not compile keeps its
-     * current version, if it has one.
+     * Bakes the models of a bundle which differ from the current ones. A model that cannot be read keeps its current
+     * version, if it has one.
      *
      * @param bundle the new models
-     * @param backend compiles them
-     * @param onError told of every model that does not compile
+     * @param onError told of every model that cannot be read
      * @return the models to {@link #publish}
      */
-    public Map<String, Entry> compile(AnimationBundle bundle, ModelBackend backend, Consumer<Exception> onError) {
+    public Map<String, Entry> compile(AnimationBundle bundle, Consumer<Exception> onError) {
         Map<String, Entry> next = new TreeMap<>();
         bundle.models().forEach((name, model) -> {
             Entry current = this.models.get(name);
@@ -74,11 +76,11 @@ public final class ModelCatalog {
                 return;
             }
             try {
-                CompiledModel compiled = backend.compile(new ModelSource(name, model.bbmodel()), NAMESPACE);
                 AnimationData data = AnimationData.parse(model.animationJson());
-                next.put(name, new Entry(model.packHash(), model.dataHash(), compiled, data));
-            } catch (ModelCompileException | IOException e) {
-                onError.accept(e);
+                BakedModel baked = ModelBaker.bake(name, model.bbmodel(), data.bones());
+                next.put(name, new Entry(model.packHash(), model.dataHash(), NAMESPACE, name, baked, data));
+            } catch (IOException | RuntimeException | LinkageError e) {
+                onError.accept(new IOException("Could not read model " + name, e));
                 if (current != null) {
                     next.put(name, current);
                 }

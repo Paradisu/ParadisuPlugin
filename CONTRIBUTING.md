@@ -57,6 +57,7 @@ graph TD
 | `database` | Hibernate/JPA entities (`models/`), the `Models` registry, Liquibase changelogs (`src/main/resources/db/`). No platform code | none |
 | `core` | `ParadisuPlugin` interface, `DatabaseSession`, config loading (`ConfigManager`, `ConfigEntry`), `TranslationManager` and `Messages`, `HelpManager`, `PackManager`, `animation/` (model bundle and visibility), `messaging/` base classes, `utils/` (`Constants`, `FileUtils`, `ParadisuLogger`, [reusable helpers](#reusable-utilities)). Holds the default language file `messages_en.properties` | `database` |
 | `paper` | `ParadisuPaper`; commands, `commands/parser/` (e.g. `ClusterPlayerParser`), listeners; `sync/` (async DB jobs: `PlayerJoinSync`, `PlayerQuitSync`, `WarpSync`); `warps/WarpManager`; `animation/` ([animated models](#animated-models)); `messaging/` (`PaperMessagingManager`, heartbeat, `ClusterPlayer`/`ServerState`, message classes); `util/SafeItemSerializer`; `config/configs/`; `plugin.yml` | `core` |
+| `paper-packets` | Packets for entities which exist only on clients; the only module built against Minecraft's own classes (`paperweight`) | - |
 | `velocity` | `ParadisuVelocity` (also runs Liquibase); commands and listeners (`LimboListener`, `PackListener`, `ConnectionListener`); teleport utilities (`TeleportHistory`, `TeleportQueue`, `TeleportRequestHeader`); `messaging/` (`VelocityMessagingManager`); config models; `velocity-plugin.json` | `core` |
 | `dev/` (submodule) | [mcdevtools](https://github.com/Paradisu/mcdevtools): the `dev` CLI, the packet capture plugin and the Liquibase runner (`dev/java`, an included build `mcdevtools`), the dev container image. Change it in that repository; `dev update` moves the pinned version | - |
 | `.mcdevtools/` | Paradisu's dev setup: `config.toml` (network), templates, DB seeds and fixtures, layouts, profiles, and `extensions/paradisu` (TypeScript: template variables, `vparadisu reload` on share changes, the commands that read the Paradisu schema) | - |
@@ -445,10 +446,17 @@ public class FooMessage extends RegisteredMessage<BukkitConnectorPlugin, Player>
 | `TriggerGate`, `EntryTracker`, `EffectTimeline` | `core/.../animation/` | Cooldowns and modes, entering a radius, effects by tick |
 | `ModelCatalog` | `paper/.../animation/` | Compiled models, swapped atomically on reload |
 | `PreviewServer` | `paper/.../animation/preview/` | [Previews from Blockbench](#preview-protocol) |
-| `ModelBackend`, `ModelHandle` | `paper/.../animation/api/` | What renders a model |
-| `BetterModelBackend` | `paper/.../animation/backend/bettermodel/` | The only code that may import `kr.toxicity.*` |
+| `ModelInstance`, `Playback` | `paper/.../animation/api/` | One model in the world, and one animation playing on it |
+| `DisplayInstance` | `paper/.../animation/render/` | Draws a model as item displays riding an invisible one, and ticks its animations |
+| `DisplayPackets` | `paper-packets/` | The only code that may import `net.minecraft.*` or CraftBukkit |
+| `ModelBaker` | `core/.../animation/bake/` | Reads a `.bbmodel` and samples every tick. The only package that may import `kr.toxicity.*` or `org.redlance.*` |
+| `BakedModel`, `PoseStream`, `Playhead` | `core/.../animation/pose/` | Playback over the samples: what to send, and when |
 
-Placement state belongs to the `Paradisu-Animation` thread: change it by handing work to that thread, never with locks. BetterModel is `compileOnly` and pinned to the version the dev network installs; its models are built one at a time, so never call BetterModel's reload.
+Placement and playback state belongs to the `Paradisu-Animation` thread: change it by handing work to that thread, never with locks. Models are baked on the `Paradisu-Animation-Loader` thread.
+
+A baked animation keeps only the ticks a client cannot work out by gliding between them, and `PoseStream` sends a bone's next such tick with the time to get there. Molang expressions are therefore fixed when a model is loaded, and inverse kinematics is not evaluated.
+
+BetterModel is used as a library only: it is shaded and relocated (`build.gradle.kts`), and `bake/` gives it a stub platform. `paper-packets` is compiled against one Minecraft version with `paperweight`; `DisplayPackets.probe()` turns animations off on a server where it does not work.
 
 Other features use `AnimationApi` (`paradisu.animationService()`, null when unavailable): `spawn` unsaved instances, `play` to an `AnimationAudience`, `registerSelector` for a new audience name, and `registerTrigger` for a new trigger type (a `TriggerSource` per placement, which calls its `TriggerSink`).
 

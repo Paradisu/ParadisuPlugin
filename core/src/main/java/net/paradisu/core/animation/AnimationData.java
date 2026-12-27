@@ -35,8 +35,10 @@ import java.util.Map;
  * @param clips the animations by name
  * @param triggers when to play them, unless a placement says otherwise
  * @param texts text shown with the model
+ * @param bones the bones which have an item, by name, and how much each item is scaled up
  */
-public record AnimationData(Map<String, Clip> clips, List<TriggerSpec> triggers, List<Text> texts) {
+public record AnimationData(
+        Map<String, Clip> clips, List<TriggerSpec> triggers, List<Text> texts, Map<String, Float> bones) {
     /**
      * @param lengthTicks how long one run takes
      * @param looping whether it starts over
@@ -90,8 +92,15 @@ public record AnimationData(Map<String, Clip> clips, List<TriggerSpec> triggers,
                         offset.isEmpty() ? 0 : offset.get(1).getAsDouble(),
                         offset.isEmpty() ? 0 : offset.get(2).getAsDouble()));
             }
+            Map<String, Float> bones = new HashMap<>();
+            for (var entry : object(root, "bones").entrySet()) {
+                bones.put(entry.getKey(), entry.getValue().getAsFloat());
+            }
             return new AnimationData(
-                    Map.copyOf(clips), TriggerSpec.parseList(array(root, "triggers")), List.copyOf(texts));
+                    Map.copyOf(clips),
+                    TriggerSpec.parseList(array(root, "triggers")),
+                    List.copyOf(texts),
+                    Map.copyOf(bones));
         } catch (RuntimeException e) {
             throw new IOException("Broken animation.json: " + e.getMessage(), e);
         }

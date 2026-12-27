@@ -30,6 +30,8 @@ import org.bukkit.World;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -44,6 +46,9 @@ public class PlacementRepository {
     private long requested;
 
     private long applied;
+    /** One thread, so that changes are saved in the order they were asked for, as in "remove", then "place" again. */
+    private final ExecutorService writes = Executors.newSingleThreadExecutor(
+            Thread.ofPlatform().name("Paradisu-Animation-Writes").daemon().factory());
 
     public PlacementRepository(ParadisuPaper paradisu, AnimationService animations) {
         this.paradisu = paradisu;
@@ -180,7 +185,7 @@ public class PlacementRepository {
     private CompletableFuture<AnimationService.Result> write(
             String failureMessage, Function<EntityManager, AnimationService.Result> work) {
         CompletableFuture<AnimationService.Result> future = new CompletableFuture<>();
-        Bukkit.getScheduler().runTaskAsynchronously(this.paradisu, () -> {
+        this.writes.execute(() -> {
             AnimationService.Result result = AnimationService.Result.FAILED;
             try (EntityManager entityManager =
                     this.paradisu.databaseSession().factory().createEntityManager(); ) {

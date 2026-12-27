@@ -208,15 +208,6 @@ job_url = "https://ci.mg-dev.eu/job/TC%20Coasters"
 platforms = ["paper"]
 config_dir = { paper = "TCCoasters" }
 
-# Renders the animated models (paper/.../animation). Pinned: the plugin is compiled against this version
-# (bettermodel in gradle/libs.versions.toml)
-[[plugins]]
-key = "bettermodel"
-source = "url"
-url = "https://cdn.modrinth.com/data/4h8rX3rt/versions/FdCNwdpK/bettermodel-3.9.0-paper.jar"
-platforms = ["paper"]
-config_dir = { paper = "BetterModel" }
-
 [[plugins]]
 key = "carbonchat"
 source = "modrinth"

@@ -1,7 +1,7 @@
-/** Splits effects out of the model: the server plays them itself, so BetterModel must not see them. */
+/** Splits effects out of the model: the server reads them from `animation.json`, not from the model. */
 import type { AnimationData, BBModel, EffectKeyframe, Issue } from './types.ts';
 
-export const FORMAT_VERSION = 1;
+export const FORMAT_VERSION = 2;
 const RESOURCE_ID = /^([a-z0-9_.-]+:)?[a-z0-9_./-]+$/;
 
 export interface EffectOptions {
@@ -15,6 +15,7 @@ export function extractEffects(model: BBModel, options: EffectOptions, issues: I
     animations: {},
     triggers: model.paradisu?.triggers ?? [],
     textDisplays: model.paradisu?.textDisplays ?? [],
+    bones: {},
   };
   const animations = (model.animations ?? []).map(animation => {
     const effects: EffectKeyframe[] = [];

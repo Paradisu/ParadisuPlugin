@@ -19,10 +19,12 @@ their form. `build` replaces `<pack dir>/assets/paradisu_models` and nothing els
 | Pack `assets/paradisu_models/{models,items}/<model>/<bone>.json` | One block model and item definition per bone with cubes |
 | Pack `assets/paradisu_models/textures/item/<model>/` | Textures, with `.mcmeta` for animated ones |
 | Bundle `manifest.json` | `formatVersion`, and per model a `packHash` (the client needs a new pack) and a `dataHash` |
-| Bundle `<model>/model.bbmodel` | The model without its effects track, for BetterModel |
-| Bundle `<model>/animation.json` | Sound and particle keyframes by tick, default triggers and text displays |
+| Bundle `<model>/model.bbmodel` | The model without its effects track, which the server bakes |
+| Bundle `<model>/animation.json` | Sound and particle keyframes by tick, default triggers, text displays, and which bones have an item and at what scale |
 
 ## Triggers and text
+
+Inverse kinematics is not evaluated on the server: a null object with a target is an error until it is baked into keyframes.
 
 A model carries defaults in the `paradisu` key of its `.bbmodel`, which the exporter copies to `animation.json`:
 

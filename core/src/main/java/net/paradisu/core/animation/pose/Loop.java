@@ -15,12 +15,16 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-package net.paradisu.paper.animation.api;
+package net.paradisu.core.animation.pose;
 
-/**
- * A model before it is compiled.
- *
- * @param name the model's name, which its item models are found under
- * @param bbmodel the content of the Blockbench file
- */
-public record ModelSource(String name, byte[] bbmodel) {}
+/** What happens when an animation reaches its end. */
+public enum Loop {
+    /** Whatever the animation was given in Blockbench. */
+    AS_AUTHORED,
+    /** Stop, and return to the rest pose. */
+    ONCE,
+    /** Start over. */
+    LOOP,
+    /** Stay on the last pose. */
+    HOLD
+}

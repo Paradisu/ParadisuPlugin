@@ -65,7 +65,7 @@ public final class ParadisuConfig {
     @Getter
     @ConfigSerializable
     public static final class Animations {
-        @Comment("Needs the BetterModel plugin. Takes effect after a restart.")
+        @Comment("Takes effect after a restart.")
         @Setting("enabled")
         private boolean enabled = true;
 

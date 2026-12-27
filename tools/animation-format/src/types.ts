@@ -100,4 +100,6 @@ export interface AnimationData {
   animations: Record<string, { length: number; loop: string; effects: EffectKeyframe[] }>;
   triggers: unknown[];
   textDisplays: unknown[];
+  /** The bones which have an item, and how much each item is scaled up. */
+  bones: Record<string, number>;
 }

@@ -5,6 +5,7 @@ plugins {
 
 dependencies {
     api(project(":core"))
+    implementation(project(":paper-packets"))
     implementation(libs.bundles.cloud.paper)
     implementation(libs.bundles.database)
     implementation(libs.configurate.yaml)
@@ -14,8 +15,6 @@ dependencies {
     }
     compileOnly(libs.bundles.adventure.paper)
     compileOnly(libs.paper.api)
-    // Provided by the BetterModel plugin at runtime, so it is never shaded
-    compileOnly(libs.bettermodel.bukkit.api)
     compileOnly(libs.connectorplugin.bukkit)
     compileOnly(libs.luckperms.api)
 }

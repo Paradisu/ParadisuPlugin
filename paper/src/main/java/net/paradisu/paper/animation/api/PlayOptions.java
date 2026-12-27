@@ -17,13 +17,24 @@
 
 package net.paradisu.paper.animation.api;
 
+import net.paradisu.core.animation.pose.Loop;
+
 /**
  * How to play an animation.
  *
  * @param speed 1 is the speed it was made at
  * @param priority a higher priority wins where two animations move the same bone
- * @param loop starts over until stopped, even if the animation does not say so
+ * @param loop what happens at the end
+ * @param startSeconds where in the animation to start
+ * @param paused whether to stay there until resumed
+ * @param frames told of the ticks that are played
  */
-public record PlayOptions(float speed, int priority, boolean loop) {
-    public static final PlayOptions DEFAULT = new PlayOptions(1F, 0, false);
+public record PlayOptions(
+        float speed, int priority, Loop loop, float startSeconds, boolean paused, FrameListener frames) {
+    public static final PlayOptions DEFAULT = new PlayOptions(1F, 0, Loop.AS_AUTHORED, 0F, false, FrameListener.NONE);
+
+    /** The same options, told to another listener. */
+    public PlayOptions withFrames(FrameListener listener) {
+        return new PlayOptions(this.speed, this.priority, this.loop, this.startSeconds, this.paused, listener);
+    }
 }

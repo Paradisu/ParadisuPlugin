@@ -7,6 +7,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
 import { buildBundle, exportModel } from '../src/index.ts';
+import type { AnimationData } from '../src/index.ts';
 
 const fixture = (name: string) => readFileSync(new URL(`fixtures/${name}.bbmodel`, import.meta.url), 'utf8');
 const cube = () => JSON.parse(fixture('pf_cube'));
@@ -76,6 +77,23 @@ test('moves effects out of the model and checks them', async () => {
   assert.deepEqual(Object.keys(stripped.animations[0].animators), [model.groups[0].uuid]);
   assert.ok(result.issues.some(i => i.severity === 'warning' && /between game ticks/.test(i.message)));
   await assertIssue(model, /error: .*no sound called "paradisu:jwr"/, { knownSounds: new Set() });
+});
+
+test('lists the bones which have an item, with their scale', async () => {
+  const result = await exportModel('m', fixture('pf_nested'));
+  const data = JSON.parse(new TextDecoder().decode(result.bundle.get('m/animation.json'))) as AnimationData;
+  const items = [...result.pack.keys()].filter(path => path.includes('/items/')).map(path => path.slice(path.lastIndexOf('/') + 1, -'.json'.length));
+  assert.ok(items.length > 0);
+  assert.deepEqual(Object.keys(data.bones).sort(), items.sort());
+  assert.ok(Object.values(data.bones).every(scale => scale >= 1));
+});
+
+test('refuses inverse kinematics which is not baked', async () => {
+  const model = JSON.parse(fixture('pf_nested'));
+  model.elements.push({ uuid: 'ik', name: 'hand_ik', type: 'null_object', ik_target: 'some-group' });
+  const result = await exportModel('m', JSON.stringify(model));
+  assert.match(result.issues.map(i => `${i.severity}: ${i.message}`).join('\n'), /^error: .*hand_ik.*inverse kinematics/m);
+  assert.equal(result.bundle.size, 0);
 });
 
 test('output is deterministic, and the hashes follow what changed', async () => {

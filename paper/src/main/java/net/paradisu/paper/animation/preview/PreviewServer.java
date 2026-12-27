@@ -28,6 +28,7 @@ import net.paradisu.paper.animation.AnimationService;
 import net.paradisu.paper.animation.ModelCatalog;
 import net.paradisu.paper.animation.api.AnimatedInstance;
 import net.paradisu.paper.animation.api.AnimationAudience;
+import net.paradisu.paper.animation.api.PlayOptions;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
@@ -387,19 +388,19 @@ public class PreviewServer implements Listener, AutoCloseable {
         preview.busy = false;
         JsonObject reply = new JsonObject();
         JsonArray clips = new JsonArray();
-        preview.entry.model().clips().stream().sorted().forEach(clips::add);
+        preview.entry.model().clips().keySet().stream().sorted().forEach(clips::add);
         reply.add("clips", clips);
         ok(preview.socket, request, reply);
     }
 
     private void playback(Preview preview, JsonObject message, boolean play) {
         String clip = message.get("clip").getAsString();
-        if (preview.instance == null || !preview.entry.model().clips().contains(clip)) {
+        if (preview.instance == null || !preview.entry.model().clips().containsKey(clip)) {
             error(preview.socket, message, "The preview has no animation " + clip);
             return;
         }
         if (play) {
-            this.animations.play(preview.instance, clip, AnimationAudience.all());
+            this.animations.play(preview.instance, clip, PlayOptions.DEFAULT, AnimationAudience.all());
         } else {
             this.animations.stop(preview.instance, clip);
         }

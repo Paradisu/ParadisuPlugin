@@ -17,9 +17,22 @@
 
 package net.paradisu.paper.animation.api;
 
-/** A model that cannot be read. */
-public class ModelCompileException extends Exception {
-    public ModelCompileException(String message, Throwable cause) {
-        super(message, cause);
-    }
+/** One playing animation. Used from the animation thread only. */
+public interface Playback {
+    /** Seconds into the current run. */
+    float time();
+
+    /** Jumps to a time of the current run. Nothing that happens in between is heard. */
+    void seek(float seconds);
+
+    void pause();
+
+    void resume();
+
+    void speed(float speed);
+
+    void stop();
+
+    /** Whether it no longer poses the model. */
+    boolean finished();
 }

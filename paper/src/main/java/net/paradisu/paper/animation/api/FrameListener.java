@@ -21,12 +21,12 @@ package net.paradisu.paper.animation.api;
 @FunctionalInterface
 public interface FrameListener {
     /** Does nothing. */
-    FrameListener NONE = tick -> {};
+    FrameListener NONE = (from, to) -> {};
 
     /**
-     * Called on a thread of the backend, once per tick while somebody watches.
+     * Called on the animation thread as ticks are played, and never for ticks which were jumped over.
      *
-     * @param tick ticks since the playback started
+     * @param fromTickExclusive ticks since the playback started, counting on through loops
      */
-    void frame(int tick);
+    void advanced(int fromTickExclusive, int toTickInclusive);
 }

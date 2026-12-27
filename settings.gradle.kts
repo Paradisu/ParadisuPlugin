@@ -2,6 +2,7 @@ include(":core")
 include(":database")
 include(":integration-tests")
 include(":paper")
+include(":paper-packets")
 include(":velocity")
 
 

@@ -147,7 +147,7 @@ class PreviewTest {
     }
 
     private static String animation() {
-        return "{\"animations\":{\"open\":{\"length\":1,\"loop\":\"once\",\"effects\":"
+        return "{\"bones\":{\"screen\":1},\"animations\":{\"open\":{\"length\":1,\"loop\":\"once\",\"effects\":"
                 + "[{\"tick\":0,\"type\":\"sound\",\"id\":\"paradisu:it.preview\"}]}}}";
     }
 
@@ -193,15 +193,22 @@ class PreviewTest {
         return count(bot, mark, p -> p instanceof ClientboundResourcePackPushPacket);
     }
 
+    /** The lobby's config before the test. */
+    private String config;
+
     @BeforeEach
     void setUp(Network network) throws IOException {
+        this.config = Files.readString(CONFIG);
+        // The lobby starts with previews on: off and on again, so that the line below is this test's
+        configure(network, false);
         configure(network, true);
         McAssertions.assertLog(network.instance("lobby"), "Animation previews listen on");
     }
 
     @AfterEach
     void cleanUp(Network network) throws IOException {
-        configure(network, false);
+        Files.writeString(CONFIG, this.config);
+        network.instance("lobby").console("paradisu reload");
     }
 
     @Test

@@ -38,7 +38,7 @@ public interface AnimationApi {
      *
      * @param audience who sees it, among those who see the model
      */
-    void play(AnimatedInstance instance, String clip, AnimationAudience audience);
+    void play(AnimatedInstance instance, String clip, PlayOptions options, AnimationAudience audience);
 
     /** Adds an audience which placements and triggers can name. */
     void registerSelector(String name, AudienceSelector selector);

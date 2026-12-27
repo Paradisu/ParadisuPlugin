@@ -26,6 +26,8 @@ import net.paradisu.core.animation.EntryTracker;
 import net.paradisu.core.animation.TriggerGate;
 import net.paradisu.core.animation.TriggerSpec;
 import net.paradisu.core.animation.ViewTracker;
+import net.paradisu.core.animation.bake.ModelBaker;
+import net.paradisu.core.animation.pose.Loop;
 import net.paradisu.core.animation.preview.PreviewModel;
 import net.paradisu.paper.ParadisuPaper;
 import net.paradisu.paper.animation.api.AnimatedInstance;
@@ -33,15 +35,12 @@ import net.paradisu.paper.animation.api.AnimationApi;
 import net.paradisu.paper.animation.api.AnimationAudience;
 import net.paradisu.paper.animation.api.AudienceSelector;
 import net.paradisu.paper.animation.api.FrameListener;
-import net.paradisu.paper.animation.api.ModelBackend;
-import net.paradisu.paper.animation.api.ModelCompileException;
-import net.paradisu.paper.animation.api.ModelHandle;
-import net.paradisu.paper.animation.api.ModelSource;
 import net.paradisu.paper.animation.api.PlayOptions;
 import net.paradisu.paper.animation.api.PlayerSnapshot;
 import net.paradisu.paper.animation.api.TriggerSource;
 import net.paradisu.paper.animation.api.TriggerSourceFactory;
 import net.paradisu.paper.animation.effect.EffectPlayer;
+import net.paradisu.paper.animation.render.DisplayInstance;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
@@ -69,7 +68,6 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -87,6 +85,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
     private static final long SNAPSHOT_TICKS = 4;
     private static final String PERMISSION_PREFIX = "permission:";
     private static final long TICK_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
+    private static final PlayOptions LOOPED = new PlayOptions(1F, 0, Loop.LOOP, 0F, false, FrameListener.NONE);
 
     /** Outcome of a request about a placement. */
     public enum Result {
@@ -116,11 +115,10 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
 
         private final Set<String> loopsStarted = new HashSet<>();
         private final List<TriggerSource> sources = new ArrayList<>();
-        /** Read by frame listeners on the backend's threads. */
-        private volatile Set<Player> viewers = Set.of();
+        private Set<Player> viewers = Set.of();
 
         private ModelCatalog.Entry entry;
-        private ModelHandle handle;
+        private DisplayInstance handle;
         private List<TriggerSpec> triggers = List.of();
         /** Whether the main thread was last told to show entities to somebody. */
         private boolean entitiesShown;
@@ -158,7 +156,6 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
     }
 
     private final ParadisuPaper paradisu;
-    private final ModelBackend backend;
     private final ModelCatalog catalog = new ModelCatalog();
     private final ScheduledExecutorService animation = executor("Paradisu-Animation");
     private final ScheduledExecutorService loader = executor("Paradisu-Animation-Loader");
@@ -173,6 +170,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
     private final EntryTracker<TriggerKey> proximity = new EntryTracker<>();
     private final TriggerGate<GateKey> gate = new TriggerGate<>();
     private Map<UUID, PlayerSnapshot> players = Map.of();
+    private double viewDistance = 64;
 
     /** A copy of the placement names, for suggestions. */
     private volatile Set<String> placementNames = Set.of();
@@ -183,9 +181,8 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
 
     private BukkitTask snapshotTask;
 
-    public AnimationService(ParadisuPaper paradisu, ModelBackend backend) {
+    public AnimationService(ParadisuPaper paradisu) {
         this.paradisu = paradisu;
-        this.backend = backend;
         this.entities = new EntityLayer(paradisu);
     }
 
@@ -194,6 +191,16 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         reload();
         Bukkit.getPluginManager().registerEvents(this, this.paradisu);
         this.snapshotTask = Bukkit.getScheduler().runTaskTimer(this.paradisu, this::snapshot, 1, SNAPSHOT_TICKS);
+        this.animation.scheduleAtFixedRate(this::tick, TICK_NANOS, TICK_NANOS, TimeUnit.NANOSECONDS);
+    }
+
+    /** One tick of every model, on the animation thread. */
+    private void tick() {
+        for (Instance instance : this.instances.values()) {
+            if (instance.handle != null) {
+                guard(instance.handle::tick).run();
+            }
+        }
     }
 
     /**
@@ -208,9 +215,8 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
                     try {
                         var bundle = new BundleLoader(this.paradisu.dataDirectory(), this.paradisu.logger()::warn)
                                 .load(config.bundle());
-                        var models = this.catalog.compile(bundle, this.backend, e -> this.paradisu
-                                .logger()
-                                .error(e.getMessage(), e));
+                        var models = this.catalog.compile(
+                                bundle, e -> this.paradisu.logger().error(e.getMessage(), e));
                         // Waiting keeps a second reload from comparing against a catalog that is about to change
                         return run(() -> publish(models, config.viewDistance())).join();
                     } catch (IOException e) {
@@ -264,44 +270,43 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
     }
 
     @Override
-    public void play(AnimatedInstance instance, String clip, AnimationAudience audience) {
+    public void play(AnimatedInstance instance, String clip, PlayOptions options, AnimationAudience audience) {
         execute(() -> {
             Instance target = this.instances.get(instance.name());
             if (target == null || !hasClip(target, clip)) {
                 return;
             }
             if (audience == AnimationAudience.all()) {
-                playShared(target, clip, false);
+                playShared(target, clip, options);
             } else {
                 target.viewers.stream()
                         .filter(viewer -> audience.includes(viewer.getUniqueId()))
-                        .forEach(viewer -> playFor(target, clip, viewer, false));
+                        .forEach(viewer -> playFor(target, clip, viewer, options));
             }
         });
     }
 
     /**
-     * Compiles a model without adding it to the catalog, so that only the caller can spawn it.
+     * Bakes a model without adding it to the catalog, so that only the caller can spawn it.
      *
      * @param namespace the resource pack namespace holding its item models
      */
     public CompletableFuture<ModelCatalog.Entry> compilePreview(PreviewModel model, String namespace) {
         return CompletableFuture.supplyAsync(
-                () -> {
-                    try {
-                        var compiled = this.backend.compile(new ModelSource(model.name(), model.bbmodel()), namespace);
-                        return new ModelCatalog.Entry(model.packHash(), "", compiled, model.data());
-                    } catch (ModelCompileException e) {
-                        throw new CompletionException(e);
-                    }
-                },
+                () -> new ModelCatalog.Entry(
+                        model.packHash(),
+                        "",
+                        namespace,
+                        model.name(),
+                        ModelBaker.bake(
+                                model.name(), model.bbmodel(), model.data().bones()),
+                        model.data()),
                 this.loader);
     }
 
     /** Spawns a model compiled by {@link #compilePreview}, visible to one player. */
     public AnimatedInstance preview(ModelCatalog.Entry entry, Location at, Player viewer) {
-        Placement placement =
-                new Placement("preview/" + UUID.randomUUID(), entry.model().name(), at.clone(), "all", null);
+        Placement placement = new Placement("preview/" + UUID.randomUUID(), entry.name(), at.clone(), "all", null);
         Instance instance = new Instance(placement, AnimationAudience.of(List.of(viewer)), entry);
         execute(() -> add(instance));
         return instance;
@@ -348,7 +353,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
                 return Result.UNKNOWN_CLIP;
             }
             instance.playing.add(clip);
-            playShared(instance, clip, false);
+            playShared(instance, clip, PlayOptions.DEFAULT);
             return Result.OK;
         });
     }
@@ -552,7 +557,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
             }
             if (trigger.audience().equals("all")) {
                 if (instance.loopsStarted.add(trigger.clip())) {
-                    playShared(instance, trigger.clip(), true);
+                    playShared(instance, trigger.clip(), LOOPED);
                 }
                 continue;
             }
@@ -560,7 +565,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
                 Set<String> clips = instance.personal.getOrDefault(viewer.getUniqueId(), Set.of());
                 if (!clips.contains(trigger.clip())
                         && selected(trigger.audience(), viewer.getUniqueId(), viewer.getUniqueId())) {
-                    playFor(instance, trigger.clip(), viewer, true);
+                    playFor(instance, trigger.clip(), viewer, LOOPED);
                 }
             }
         }
@@ -571,7 +576,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
             return;
         }
         TriggerSpec trigger = instance.triggers.get(index);
-        // Nobody would see it, and the backend does not run models without viewers
+        // Nobody would see it
         if (instance.viewers.isEmpty() || !hasClip(instance, trigger.clip())) {
             return;
         }
@@ -591,12 +596,12 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
                 return;
             }
             if (trigger.audience().equals("all")) {
-                playShared(instance, trigger.clip(), false);
+                playShared(instance, trigger.clip(), PlayOptions.DEFAULT);
                 return;
             }
             instance.viewers.stream()
                     .filter(viewer -> selected(trigger.audience(), viewer.getUniqueId(), player))
-                    .forEach(viewer -> playFor(instance, trigger.clip(), viewer, false));
+                    .forEach(viewer -> playFor(instance, trigger.clip(), viewer, PlayOptions.DEFAULT));
         };
         if (delay.getAsLong() == 0) {
             play.run();
@@ -606,44 +611,50 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
     }
 
     private static boolean hasClip(Instance instance, String clip) {
-        return instance.handle != null && instance.entry.model().clips().contains(clip);
+        return instance.handle != null && instance.entry.model().clips().containsKey(clip);
     }
 
-    private void playShared(Instance instance, String clip, boolean loop) {
+    private void playShared(Instance instance, String clip, PlayOptions options) {
+        // Removed first, so that it starts from the beginning even while it runs
         instance.handle.stop(clip, null);
-        instance.handle.play(clip, new PlayOptions(1F, 0, loop), null, frames(instance, clip, null, loop));
+        instance.handle.play(clip, options.withFrames(frames(instance, clip, null, options)), null);
     }
 
-    private void playFor(Instance instance, String clip, Player player, boolean loop) {
+    private void playFor(Instance instance, String clip, Player player, PlayOptions options) {
         instance.personal
                 .computeIfAbsent(player.getUniqueId(), id -> new HashSet<>())
                 .add(clip);
         instance.handle.stop(clip, player);
-        instance.handle.play(clip, new PlayOptions(1F, 0, loop), player, frames(instance, clip, player, loop));
+        instance.handle.play(clip, options.withFrames(frames(instance, clip, player, options)), player);
     }
 
-    /** Plays the sounds and particles of an animation as it runs. */
-    private FrameListener frames(Instance instance, String name, @Nullable Player only, boolean loop) {
+    /** Plays the sounds and particles of an animation as it runs, and tells the caller's listener. */
+    private FrameListener frames(Instance instance, String name, @Nullable Player only, PlayOptions options) {
         AnimationData.Clip clip = instance.entry.data().clips().get(name);
         if (clip == null || clip.effects().isEmpty()) {
-            return FrameListener.NONE;
+            return options.frames();
         }
-        ModelHandle handle = instance.handle;
+        DisplayInstance handle = instance.handle;
         Location origin = instance.placement.location();
-        return tick -> {
-            for (EffectSpec effect : clip.effects().at(tick, loop || clip.looping())) {
-                Set<Player> viewers = instance.viewers;
-                var recipients = only == null ? viewers : viewers.contains(only) ? Set.of(only) : Set.<Player>of();
-                Vector3f at = position(handle, origin, effect.locator());
-                EffectPlayer.play(effect, recipients, at.x, at.y, at.z);
+        boolean looping = options.loop() == Loop.LOOP || (options.loop() == Loop.AS_AUTHORED && clip.looping());
+        return (from, to) -> {
+            options.frames().advanced(from, to);
+            for (int tick = from + 1; tick <= to; tick++) {
+                for (EffectSpec effect : clip.effects().at(tick, looping)) {
+                    var recipients = instance.viewers.stream()
+                            .filter(viewer -> only == null ? !handle.hasOwn(viewer) : viewer.equals(only))
+                            .toList();
+                    Vector3f at = position(handle, origin, effect.locator());
+                    EffectPlayer.play(effect, recipients, at.x, at.y, at.z);
+                }
             }
         };
     }
 
-    private static Vector3f position(ModelHandle handle, Location origin, @Nullable String locator) {
+    private static Vector3f position(DisplayInstance handle, Location origin, @Nullable String locator) {
         Vector3f at = origin.toVector().toVector3f();
-        Vector3f offset = locator == null ? null : handle.locator(locator);
-        return offset == null ? at : at.add(EffectPlayer.rotate(offset, origin.getYaw()));
+        Vector3f offset = locator == null || handle == null ? null : handle.locator(locator);
+        return offset == null ? at : at.add(offset);
     }
 
     /** Brings the clickable boxes and texts of an instance up to date. */
@@ -695,6 +706,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
     }
 
     private ModelCatalog.Diff publish(Map<String, ModelCatalog.Entry> models, double viewDistance) {
+        this.viewDistance = viewDistance;
         this.views.viewDistance(viewDistance);
         ModelCatalog.Diff diff = this.catalog.publish(models);
         for (Instance instance : this.instances.values()) {
@@ -732,7 +744,8 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
             return;
         }
         Location at = instance.placement.location();
-        instance.handle = this.backend.create(instance.entry.model(), at);
+        instance.handle = new DisplayInstance(
+                instance.entry.name(), instance.entry.namespace(), instance.entry.model(), at, this.viewDistance);
         List<TriggerSpec> own = instance.placement.triggers();
         instance.triggers = own != null ? own : instance.entry.data().triggers();
         for (int i = 0; i < instance.triggers.size(); i++) {
@@ -750,7 +763,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         startSources(instance);
         instance.playing.stream()
                 .filter(clip -> hasClip(instance, clip))
-                .forEach(clip -> playShared(instance, clip, false));
+                .forEach(clip -> playShared(instance, clip, PlayOptions.DEFAULT));
     }
 
     private void startSources(Instance instance) {

@@ -19,6 +19,13 @@ dependencies {
     compileOnly(libs.bundles.database)
     compileOnly(libs.bundles.fastutil)
     compileOnly(libs.bundles.liquibase)
+    // Reads Blockbench models and samples their animations; only animation/bake/ may use it. Shaded and relocated,
+    // with only what reading a model needs: the server provides the rest
+    implementation(libs.bettermodel.api) { isTransitive = false }
+    implementation(libs.mochafloats.runtime) { exclude(group = "io.netty") }
+    implementation(libs.semver4j) { exclude(group = "org.jspecify") }
+    // Paper provides it; the poses of models are only computed there
+    compileOnly(libs.joml)
     compileOnly(libs.configurate.yaml)
     compileOnly(libs.gson)
     compileOnly(libs.connectorplugin.core)
@@ -26,6 +33,10 @@ dependencies {
     compileOnly(libs.log4j.slf4j.impl)
     testImplementation(libs.gson)
     testImplementation(libs.junit.jupiter)
+    testImplementation(libs.bundles.adventure.core)
+    testImplementation(libs.fastutil.full)
+    testImplementation(libs.guava)
+    testImplementation(libs.joml)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
