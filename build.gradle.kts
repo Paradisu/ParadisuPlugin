@@ -24,3 +24,22 @@ tasks {
         dependsOn(shadowJar)
     }
 }
+
+// What `dev start` builds (.mcdevtools/config.toml): the jar, and the sample models, their pack and the Blockbench
+// plugin. A broken model is reported but does not stop the network from starting.
+val animationSamples = tasks.register<Exec>("animationSamples") {
+    val out = ".mcdevtools/.cache/animation"
+    commandLine(
+        "node", "tools/animation-format/src/cli.ts", "build", "--in", ".mcdevtools/models",
+        "--pack-out", "$out/pack", "--bundle-out", "$out/bundle.zip", "--zip-out", "$out/models.zip")
+    isIgnoreExitValue = true
+}
+
+val blockbenchPlugin = tasks.register<Exec>("blockbenchPlugin") {
+    commandLine("pnpm", "--silent", "--filter", "@paradisu/blockbench-plugin", "build")
+    isIgnoreExitValue = true
+}
+
+tasks.register("devBuild") {
+    dependsOn(tasks.shadowJar, animationSamples, blockbenchPlugin)
+}

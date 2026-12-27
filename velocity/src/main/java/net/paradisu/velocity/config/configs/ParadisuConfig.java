@@ -20,9 +20,11 @@ package net.paradisu.velocity.config.configs;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 import org.spongepowered.configurate.objectmapping.ConfigSerializable;
+import org.spongepowered.configurate.objectmapping.meta.Comment;
 import org.spongepowered.configurate.objectmapping.meta.Setting;
 
 import java.util.List;
+import java.util.Map;
 
 @Accessors(fluent = true)
 @Getter
@@ -31,6 +33,24 @@ public final class ParadisuConfig {
     @Setting("resource-pack-urls")
     private List<String> resourcePackUrls = List.of(
             "https://github.com/Paradisu/ParadisuResourcePack/releases/latest/download/ParadisuResourcePack.zip");
+
+    @Setting("local-files")
+    private LocalFiles localFiles = new LocalFiles();
+
+    @Getter
+    @ConfigSerializable
+    public static final class LocalFiles {
+        @Comment("Serves the listed files over HTTP, for development and testing. 0 turns it off")
+        @Setting("port")
+        private int port = 0;
+
+        @Setting("bind")
+        private String bind = "127.0.0.1";
+
+        @Comment("Request path to file, such as models.zip: /path/to/models.zip")
+        @Setting("files")
+        private Map<String, String> files = Map.of();
+    }
 
     private Database database = new Database();
 

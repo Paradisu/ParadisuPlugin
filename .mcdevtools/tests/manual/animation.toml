@@ -1,56 +1,37 @@
-# Manual tests: `dev manual run animation --player <name>` (see dev/docs/testing.md#manual-tests).
-#
-# Before running: build a bundle and a pack from tools/animation-format/test/fixtures (or your own models), set
-# `animations.bundle` in the lobby's paradisu.yml to the bundle (.mcdevtools/README.md, "Animated models"), and load the
-# built pack in your client by hand: the server does not send it yet.
+# Manual tests: `dev start`, then `dev manual run animation --player <name>` and join. Every test sets itself up: the
+# sample model is built by `dev start`, its pack comes from the proxy (accept it when asked), and the setup commands
+# place the model and move you in front of it. Nothing to type: look, then click PASS or FAIL.
 title = "Paradisu: animated models"
 on = "lobby"
 
 [[tests]]
-id = "animation-visuals"
-title = "A placed model looks right and animates smoothly"
-setup = []
-steps = [
-    "In the console: animation place manualtest pf_animated world <x> <y> <z> (next to you)",
-    "Compare the model with how it looks in Blockbench: shape, textures, bone positions",
-    "In the console: animation play manualtest <clip>",
-    "Walk about 60 blocks away and come back",
-]
-expect = "No missing-texture cubes, the parts are where Blockbench has them, the motion is smooth, and the model disappears and reappears without flicker"
+id = "shape"
+title = "The model is all there and textured"
+setup = ["animation place manualtest pf_demo world 7.5 56 14.5", "tp {player} 7.5 56 10.5 0 25"]
+steps = ["Look at the small model in front of you"]
+expect = "A flat square plate on the ground, a slanted rod standing on it and a small block at the rod's top, none of them purple and black, with a gold \"Paradisu demo\" above"
 cleanup = ["animation remove manualtest"]
 
-# The preview tests need desktop Blockbench on the computer the client runs on, the plugin from
-# tools/blockbench-plugin, previews enabled on the lobby (.mcdevtools/README.md, "Animated models") and
-# paradisu.animation.preview.
+[[tests]]
+id = "motion"
+title = "It moves smoothly"
+setup = ["animation place manualtest pf_demo world 7.5 56 14.5", "tp {player} 7.5 56 10.5 0 25"]
+steps = ["Watch for three turns"]
+expect = "The rod turns a full circle every 4 seconds and the block at its top rocks forward and back, with no stutter or jump, also where it starts over. The plate stays still"
+cleanup = ["animation remove manualtest"]
 
 [[tests]]
-id = "animation-preview-no-reload"
-title = "An animation-only edit previews without loading a pack again"
-setup = []
-steps = [
-    "Run /animation pair, connect Blockbench to ws://127.0.0.1:8765 and preview a model with an animation",
-    "Accept the pack and compare the model with Blockbench",
-    "Change only a keyframe, then preview again",
-]
-expect = "The model appears in front of you, and the second preview shows the new motion without any pack loading screen"
+id = "effects"
+title = "Its sound and particle are on time"
+setup = ["animation place manualtest pf_demo world 7.5 56 14.5", "tp {player} 7.5 56 10.5 0 25"]
+steps = ["Turn your sound on and watch for three turns"]
+expect = "A bell each time the rod starts a turn, and a flame at the block half a turn later"
+cleanup = ["animation remove manualtest"]
 
 [[tests]]
-id = "animation-preview-texture"
-title = "A texture edit reaches the client"
-setup = []
-steps = [
-    "With a preview showing, paint a visible change on a texture and preview again",
-]
-expect = "The client loads the pack once and the model shows the new texture, with no missing-texture cubes"
-
-[[tests]]
-id = "animation-preview-plugin"
-title = "The plugin works inside Blockbench"
-setup = []
-steps = [
-    "Turn on Paradisu: Preview on save, change something and save",
-    "Add a trigger and a text, save, close the model and open it again",
-    "Remove trigger lists the trigger you added",
-    "Close Blockbench",
-]
-expect = "Saving updates the preview, the trigger and text survive reopening, errors are readable, and closing Blockbench removes the preview"
+id = "distance"
+title = "It disappears far away and comes back"
+setup = ["animation place manualtest pf_demo world 7.5 56 14.5", "tp {player} 7.5 56 10.5 0 25"]
+steps = ["Fly or walk away until it disappears (about 60 blocks)", "Come back"]
+expect = "It disappears and returns whole, already moving, without flickering at the edge"
+cleanup = ["animation remove manualtest"]

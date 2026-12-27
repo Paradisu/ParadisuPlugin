@@ -13,7 +13,7 @@
     // Codespaces / remote Docker hosts: forward 25565 manually.
     "otherPortsAttributes": { "onAutoForward": "ignore" },
     // zellij web client (`mcdev web start`): VS Code forwards it to the host with the default 127.0.0.1 bind
-    "forwardPorts": [8082],
+    "forwardPorts": [8082, 8765, 8766],
     "portsAttributes": { "8082": { "label": "zellij web", "onAutoForward": "silent" } },
     "customizations": {
         "vscode": {

@@ -21,6 +21,7 @@ import com.google.inject.Inject;
 import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
+import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.plugin.Dependency;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.plugin.PluginContainer;
@@ -48,6 +49,7 @@ import net.paradisu.velocity.listeners.ConnectionListener;
 import net.paradisu.velocity.listeners.LimboListener;
 import net.paradisu.velocity.listeners.PackListener;
 import net.paradisu.velocity.messaging.VelocityMessagingManager;
+import net.paradisu.velocity.util.LocalFileServer;
 import net.paradisu.velocity.util.VelocityLogger;
 import org.hibernate.Session;
 import org.incendo.cloud.CommandManager;
@@ -56,7 +58,10 @@ import org.incendo.cloud.execution.ExecutionCoordinator;
 import org.incendo.cloud.velocity.VelocityCommandManager;
 import org.slf4j.Logger;
 
+import java.io.IOException;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 
 @Plugin(
@@ -77,6 +82,7 @@ public final class ParadisuVelocity implements ParadisuPlugin<VelocityConnectorP
     private VelocityConnectorPlugin connector;
     private PackManager packManager;
     private DatabaseSession databaseSession;
+    private LocalFileServer fileServer;
     private VelocityMessagingManager messagingManager;
 
     @Inject
@@ -128,6 +134,8 @@ public final class ParadisuVelocity implements ParadisuPlugin<VelocityConnectorP
             this.logger.error(
                     "Failed to open database session. The plugin will not function correctly without a valid database connection.");
         }
+        // Before the pack manager, which may download from it
+        startFileServer();
         // Initialize the pack manager
         this.packManager = new PackManager(this, this.paradisuConfig().resourcePackUrls());
         // Initialize the translation manager
@@ -155,6 +163,32 @@ public final class ParadisuVelocity implements ParadisuPlugin<VelocityConnectorP
         this.server().getEventManager().register(this, new PackListener(this, this.packManager()));
         this.server().getEventManager().register(this, new LimboListener(this));
         this.server().getEventManager().register(this, new ConnectionListener(this));
+    }
+
+    private void startFileServer() {
+        var config = paradisuConfig().localFiles();
+        if (config.port() <= 0) {
+            return;
+        }
+        Map<String, Path> files = new HashMap<>();
+        config.files().forEach((name, path) -> {
+            if (!path.isBlank()) {
+                files.put(name, this.dataDirectory.resolve(path));
+            }
+        });
+        try {
+            this.fileServer = new LocalFileServer(config.bind(), config.port(), files);
+            this.logger.info("Serving " + files.size() + " local files on " + config.bind() + ":" + config.port());
+        } catch (IOException e) {
+            this.logger.error("Could not serve local files on port " + config.port(), e);
+        }
+    }
+
+    @Subscribe
+    public void onProxyShutdown(ProxyShutdownEvent event) {
+        if (this.fileServer != null) {
+            this.fileServer.close();
+        }
     }
 
     /**

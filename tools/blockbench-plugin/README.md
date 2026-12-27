@@ -6,7 +6,7 @@ Shows the model you are working on in game, only to you, and edits its triggers 
 ## Install
 
 1. Get `paradisu.js`: for now, build it with `pnpm --filter ./tools/blockbench-plugin build` (it lands in `dist/`).
-2. In Blockbench: *File > Plugins*, then *Load Plugin from File* and pick it. Keep the file name.
+2. In Blockbench: *File > Plugins*, then *Load Plugin from File* and pick it. Keep the file name. With the dev network running, *Load Plugin from URL* with `http://127.0.0.1:8766/paradisu.js` does the same without building.
 3. Allow the access Blockbench asks for: the network (to hand your client the resource pack), and the folder you
    export to.
 

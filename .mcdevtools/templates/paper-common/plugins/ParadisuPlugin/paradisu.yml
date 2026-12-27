@@ -9,3 +9,9 @@ database:
   url: '${DB_URL}'
   username: '${DB_USER}'
   password: '${DB_PASSWORD}'
+
+# The sample models in .mcdevtools/models, built on every start
+animations:
+  bundle: '${ANIMATION_BUNDLE}'
+  preview:
+    enabled: ${ANIMATION_PREVIEW}

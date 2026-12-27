@@ -11,3 +11,10 @@ limbo-server:
 transfer-return-target:
   host: ${PROXY_PUBLIC_HOST}
   port: ${PROXY_PUBLIC_PORT}
+# The released pack, and the pack of the sample models, which the proxy serves itself
+resource-pack-urls: [${RESOURCE_PACK_URLS}]
+local-files:
+  port: ${FILE_PORT}
+  files:
+    models.zip: '${ANIMATION_PACK}'
+    paradisu.js: '${BLOCKBENCH_PLUGIN}'

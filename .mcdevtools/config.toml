@@ -20,7 +20,7 @@ minecraft = "auto"
 
 # The plugin jar is built with Gradle before every start and copied into the proxy and backends
 [build]
-command = ["./gradlew", "-q", "shadowJar"]
+command = ["./gradlew", "-q", "devBuild"]
 
 [[build.artifacts]]
 path = "build/libs/ParadisuPlugin.jar"

@@ -5,7 +5,7 @@ The dev network is run by [mcdevtools](https://github.com/Paradisu/mcdevtools) (
 | Path | What it is |
 | --- | --- |
 | `config.toml` | The network: a Velocity `proxy`, a standalone `limbo` (the `/vparadisu maintenance` waiting room), Purpur backends `lobby` and `creative`, the plugins, the build (`./gradlew -q shadowJar`, artifact `build/libs/ParadisuPlugin.jar`), PostgreSQL (`paradisu` and `luckperms`) with Liquibase, Redis. Personal overrides: `config.local.toml` (gitignored; start from `config.local.toml.example`) |
-| `templates/` | Preset configs rendered into every instance on each start: `plugins/<key>/<paper\|velocity\|limbo>/` for ConnectorPlugin, LuckPerms and BetterModel, `proxy/plugins/paradisu/paradisu.yml` and `paper-common/plugins/ParadisuPlugin/paradisu.yml` for the plugin itself. The generic base configs (`velocity.toml`, `paper-global.yml`, `server.properties`) come from mcdevtools |
+| `templates/` | Preset configs rendered into every instance on each start: `plugins/<key>/<paper\|velocity\|limbo>/` for ConnectorPlugin and LuckPerms, `proxy/plugins/paradisu/paradisu.yml` and `paper-common/plugins/ParadisuPlugin/paradisu.yml` for the plugin itself. The generic base configs (`velocity.toml`, `paper-global.yml`, `server.properties`) come from mcdevtools |
 | `db/seed/` | SQL seeds, one per changelog (`001.sql`, `002.sql`, `004.sql`; the deliberate NULLs in `002.sql` exist so that changelog 003 has something to backfill). Personal rows: `db/seed/local.sql` (gitignored) |
 | `db/fixtures/` | Inventory fixtures in SNBT, loaded after a reset (`requires_changelog` skips a file when the reset stops earlier). Private ones: `db/fixtures.local/` |
 | `layouts/` | Extra zellij layouts (`dev ui backends`) |
@@ -25,27 +25,12 @@ The dev network is run by [mcdevtools](https://github.com/Paradisu/mcdevtools) (
 
 ## Animated models
 
-The Paper backends run the pinned BetterModel version (keep its URL in `config.toml` in step with `bettermodel` in `gradle/libs.versions.toml`). BetterModel needs its config in full, so its template is its whole default file with a few values changed. No bundle is configured by default. To try one:
+Nothing to set up. `dev start` builds the models in `models/` into a bundle, a resource pack and the Blockbench plugin (the `devBuild` task in the root `build.gradle.kts`; output in `.cache/animation/`). The backends load the bundle, and the proxy serves the pack and the plugin on `127.0.0.1:8766`, so players get the pack when they join. Add a `.bbmodel` to `models/` and restart to try it: `animation place <name> <model> world <x> <y> <z>`.
 
-```bash
-node tools/animation-format/src/cli.ts build --in tools/animation-format/test/fixtures --pack-out <dir>/pack --bundle-out <dir>/bundle.zip
-mkdir -p .mcdevtools/templates.local/paper-common/plugins/ParadisuPlugin
-cp .mcdevtools/templates/paper-common/plugins/ParadisuPlugin/paradisu.yml .mcdevtools/templates.local/paper-common/plugins/ParadisuPlugin/
-printf 'animations:\n  bundle: <dir>/bundle.zip\n' >> .mcdevtools/templates.local/paper-common/plugins/ParadisuPlugin/paradisu.yml
-dev restart --no-input lobby
-dev console lobby --send "animation place demo pf_cube world 0 60 0"
-```
+- **Check it by eye:** `dev manual run animation --player <name>`, then join. The tests place the model and move you to it.
+- **Preview from Blockbench:** already on, for `lobby` only. Load the plugin from `http://127.0.0.1:8766/paradisu.js`, give yourself `paradisu.animation.preview` and pair ([plugin guide](../tools/blockbench-plugin/README.md)) with `ws://127.0.0.1:8765`. `dev manual run animation-preview` walks through it.
 
-To preview from Blockbench, enable previews on `lobby` only (the backends cannot share the port). Make a personal copy of the config for it and add the setting:
-
-```bash
-mkdir -p .mcdevtools/templates.local/servers/lobby/plugins/ParadisuPlugin
-cp .mcdevtools/templates/paper-common/plugins/ParadisuPlugin/paradisu.yml .mcdevtools/templates.local/servers/lobby/plugins/ParadisuPlugin/
-printf 'animations:\n  preview:\n    enabled: true\n' >> .mcdevtools/templates.local/servers/lobby/plugins/ParadisuPlugin/paradisu.yml
-dev restart --no-input lobby
-```
-
-This copy takes the place of the one above for `lobby`: if you also set a `bundle`, put `bundle:` and `preview:` under the same `animations:` key in it. Then give yourself `paradisu.animation.preview` (`lp user <name> permission set ...`) and pair ([plugin guide](../tools/blockbench-plugin/README.md)) with `ws://127.0.0.1:8765`. From a dev container, Blockbench on your computer needs port 8765 forwarded (the *Ports* panel in VS Code).
+From a dev container, your computer needs ports 8765 and 8766 forwarded: an existing container picks this up after a rebuild, or add them in the *Ports* panel of VS Code. The pack address is always `127.0.0.1`, so players joining through `dev share` do not get the sample pack.
 
 ## The Paradisu extension
 

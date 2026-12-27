@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /** `paradisu-models`: validates and builds a folder of `.bbmodel` files. */
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, parse } from 'node:path';
+import { dirname, join, parse, relative } from 'node:path';
 import { parseArgs } from 'node:util';
-import { buildBundle, DEFAULT_NAMESPACE, exportModel, type ExportedModel } from './index.ts';
+import { buildBundle, buildPackZip, DEFAULT_NAMESPACE, exportModel, type ExportedModel } from './index.ts';
 
 const USAGE = `Usage:
   paradisu-models validate <dir> [--sounds <sounds.json>]
-  paradisu-models build --in <dir> --pack-out <dir> --bundle-out <zip> [--sounds <sounds.json>]
+  paradisu-models build --in <dir> --pack-out <dir> --bundle-out <zip> [--zip-out <zip>] [--sounds <sounds.json>]
 
 --sounds  the pack's assets/paradisu/sounds.json, to check custom sound names
 build replaces <pack-out>/assets/${DEFAULT_NAMESPACE} and leaves the rest of the pack alone.`;
@@ -41,6 +41,7 @@ async function main(): Promise<number> {
       in: { type: 'string' },
       'pack-out': { type: 'string' },
       'bundle-out': { type: 'string' },
+      'zip-out': { type: 'string' },
       sounds: { type: 'string' },
     },
   });
@@ -67,6 +68,16 @@ async function main(): Promise<number> {
     }
     await mkdir(dirname(values['bundle-out']!), { recursive: true });
     await writeFile(values['bundle-out']!, buildBundle(models));
+    if (values['zip-out']) {
+      const files = new Map<string, Uint8Array>();
+      for (const entry of await readdir(packOut, { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        const path = join(entry.parentPath, entry.name);
+        files.set(relative(packOut, path).replaceAll('\\', '/'), await readFile(path));
+      }
+      await mkdir(dirname(values['zip-out']), { recursive: true });
+      await writeFile(values['zip-out'], buildPackZip(files, 'Paradisu models'));
+    }
   }
   console.log(`${command === 'build' ? 'Built' : 'Checked'} ${models.length} models`);
   return 0;

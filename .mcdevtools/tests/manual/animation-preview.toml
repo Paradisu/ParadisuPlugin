@@ -1,0 +1,30 @@
+# Manual tests of the Blockbench preview: `dev manual run animation-preview --player <name>`. Needs desktop Blockbench on
+# the computer the game runs on. Previews are already on for the lobby; each test gives you the permission.
+# In Blockbench: File > Plugins > Load Plugin from URL: http://127.0.0.1:8766/paradisu.js, and open
+# .mcdevtools/models/pf_demo.bbmodel.
+title = "Paradisu: Blockbench preview"
+on = "lobby"
+
+[[tests]]
+id = "no-reload"
+title = "An animation-only edit previews without loading a pack again"
+setup = ["lp user {player} permission set paradisu.animation.preview true"]
+steps = ["Run /animation pair, connect Blockbench to ws://127.0.0.1:8765 with the code, and preview pf_demo", "Accept the pack and compare the model with Blockbench", "Change only a keyframe, then preview again"]
+expect = "The model appears in front of you, and the second preview shows the new motion without any pack loading screen"
+cleanup = ["lp user {player} permission unset paradisu.animation.preview"]
+
+[[tests]]
+id = "texture"
+title = "A texture edit reaches the client"
+setup = ["lp user {player} permission set paradisu.animation.preview true"]
+steps = ["Pair if asked, paint a visible change on a texture and preview again"]
+expect = "The client loads the pack once and the model shows the new texture, with no missing-texture cubes"
+cleanup = ["lp user {player} permission unset paradisu.animation.preview"]
+
+[[tests]]
+id = "plugin"
+title = "The plugin works inside Blockbench"
+setup = ["lp user {player} permission set paradisu.animation.preview true"]
+steps = ["Turn on Paradisu: Preview on save, change something and save", "Add a trigger and a text, save, close the model and open it again", "Remove trigger lists the trigger you added", "Close Blockbench"]
+expect = "Saving updates the preview, the trigger and text survive reopening, errors are readable, and closing Blockbench removes the preview"
+cleanup = ["lp user {player} permission unset paradisu.animation.preview"]
