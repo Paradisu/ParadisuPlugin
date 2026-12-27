@@ -1,0 +1,22 @@
+{
+  "name": "@paradisu/animation-format",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "exports": "./src/index.ts",
+  "bin": {
+    "paradisu-models": "./src/cli.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "fflate": "0.8.4"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "7.0.2"
+  }
+}

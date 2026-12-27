@@ -61,6 +61,7 @@ graph TD
 | `dev/` (submodule) | [mcdevtools](https://github.com/Paradisu/mcdevtools): the `dev` CLI, the packet capture plugin and the Liquibase runner (`dev/java`, an included build `mcdevtools`), the dev container image. Change it in that repository; `dev update` moves the pinned version | - |
 | `.mcdevtools/` | Paradisu's dev setup: `config.toml` (network), templates, DB seeds and fixtures, layouts, profiles, and `extensions/paradisu` (TypeScript: template variables, `vparadisu reload` on share changes, the commands that read the Paradisu schema) | - |
 | `build-logic` | Included build with the `net.paradisu.java-conventions` plugin: repositories, Java toolchain, Spotless, `processResources` templating | - |
+| `tools/animation-format` | TypeScript (pnpm): exports Blockbench models to pack assets and the model bundle ([README](tools/animation-format/README.md)); check with `pnpm -r typecheck` and `pnpm --filter "./tools/*" test` | - |
 
 Dependencies are declared per module in `build.gradle.kts` using the version catalog [gradle/libs.versions.toml](gradle/libs.versions.toml). `core` uses `compileOnly` for most libraries; the platform modules decide what is bundled.
 

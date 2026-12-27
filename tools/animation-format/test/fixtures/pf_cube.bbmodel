@@ -1,0 +1,168 @@
+{
+ "meta": {
+  "format_version": "5.0",
+  "model_format": "free",
+  "box_uv": false
+ },
+ "name": "pf_cube",
+ "resolution": {
+  "width": 16,
+  "height": 16
+ },
+ "elements": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000001",
+   "name": "box",
+   "type": "cube",
+   "from": [
+    -4,
+    0,
+    -4
+   ],
+   "to": [
+    4,
+    8,
+    4
+   ],
+   "origin": [
+    0,
+    0,
+    0
+   ],
+   "faces": {
+    "north": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "south": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "east": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "west": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "up": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "down": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    }
+   }
+  }
+ ],
+ "groups": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000001",
+   "name": "body",
+   "origin": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "visibility": true
+  }
+ ],
+ "outliner": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000001",
+   "children": [
+    "00000000-0000-4000-8000-000000000001"
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000002",
+   "name": "skin.png",
+   "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGM4YWREEmIY1TCqYfhqAAAUBCwQ4b89uwAAAABJRU5ErkJggg==",
+   "width": 16,
+   "height": 16,
+   "uv_width": 16,
+   "uv_height": 16
+  }
+ ],
+ "animations": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000002",
+   "name": "idle",
+   "loop": "loop",
+   "length": 1,
+   "animators": {
+    "00000000-0000-4000-8000-000000000001": {
+     "name": "body",
+     "type": "bone",
+     "keyframes": [
+      {
+       "uuid": "00000000-0000-4000-8000-000000000003",
+       "channel": "rotation",
+       "time": 0,
+       "interpolation": "linear",
+       "data_points": [
+        {
+         "x": 0,
+         "y": 0,
+         "z": 0
+        }
+       ]
+      },
+      {
+       "uuid": "00000000-0000-4000-8000-000000000004",
+       "channel": "rotation",
+       "time": 1,
+       "interpolation": "linear",
+       "data_points": [
+        {
+         "x": 0,
+         "y": 90,
+         "z": 0
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

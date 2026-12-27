@@ -1,0 +1,170 @@
+{
+ "meta": {
+  "format_version": "5.0",
+  "model_format": "free",
+  "box_uv": false
+ },
+ "name": "pf_animated",
+ "resolution": {
+  "width": 16,
+  "height": 16
+ },
+ "elements": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000005",
+   "name": "panel",
+   "type": "cube",
+   "from": [
+    -8,
+    0,
+    0
+   ],
+   "to": [
+    8,
+    16,
+    1
+   ],
+   "origin": [
+    0,
+    0,
+    0
+   ],
+   "faces": {
+    "north": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "south": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "east": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "west": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "up": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "down": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    }
+   }
+  }
+ ],
+ "groups": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000001",
+   "name": "screen",
+   "origin": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "visibility": true
+  }
+ ],
+ "outliner": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000001",
+   "children": [
+    "00000000-0000-4000-8000-000000000005"
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000006",
+   "name": "flicker.png",
+   "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAABACAIAAACcH2DBAAAAKUlEQVR4nGMQOXGHJMQwqmFUw6iGUQ2jGkY1jGoY1TCqYVTDqIaRqgEAY9XgWy9xrIUAAAAASUVORK5CYII=",
+   "width": 16,
+   "height": 64,
+   "uv_width": 16,
+   "uv_height": 16,
+   "frame_time": 2,
+   "frame_interpolate": true
+  }
+ ],
+ "animations": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000002",
+   "name": "idle",
+   "loop": "loop",
+   "length": 1,
+   "animators": {
+    "00000000-0000-4000-8000-000000000001": {
+     "name": "screen",
+     "type": "bone",
+     "keyframes": [
+      {
+       "uuid": "00000000-0000-4000-8000-000000000003",
+       "channel": "rotation",
+       "time": 0,
+       "interpolation": "linear",
+       "data_points": [
+        {
+         "x": 0,
+         "y": 0,
+         "z": 0
+        }
+       ]
+      },
+      {
+       "uuid": "00000000-0000-4000-8000-000000000004",
+       "channel": "rotation",
+       "time": 1,
+       "interpolation": "linear",
+       "data_points": [
+        {
+         "x": 0,
+         "y": 90,
+         "z": 0
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

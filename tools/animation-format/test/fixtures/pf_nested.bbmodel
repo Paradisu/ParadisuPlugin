@@ -1,0 +1,368 @@
+{
+ "meta": {
+  "format_version": "5.0",
+  "model_format": "free",
+  "box_uv": false
+ },
+ "name": "pf_nested",
+ "resolution": {
+  "width": 16,
+  "height": 16
+ },
+ "elements": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000005",
+   "name": "plate",
+   "type": "cube",
+   "from": [
+    -6,
+    0,
+    -5
+   ],
+   "to": [
+    10,
+    2,
+    11
+   ],
+   "origin": [
+    0,
+    0,
+    0
+   ],
+   "faces": {
+    "north": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "south": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "east": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "west": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "up": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "down": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    }
+   },
+   "inflate": 0.5
+  },
+  {
+   "uuid": "00000000-0000-4000-8000-000000000006",
+   "name": "rod",
+   "type": "cube",
+   "from": [
+    0,
+    2,
+    -4
+   ],
+   "to": [
+    2,
+    12,
+    -2
+   ],
+   "origin": [
+    1,
+    2,
+    -3
+   ],
+   "faces": {
+    "north": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "south": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "east": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "west": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "up": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "down": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    }
+   },
+   "rotation": [
+    15,
+    -30,
+    45
+   ]
+  },
+  {
+   "uuid": "00000000-0000-4000-8000-000000000007",
+   "name": "grip",
+   "type": "cube",
+   "from": [
+    0,
+    12,
+    -4
+   ],
+   "to": [
+    3,
+    14,
+    -2
+   ],
+   "origin": [
+    0,
+    0,
+    0
+   ],
+   "faces": {
+    "north": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "south": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "east": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "west": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "up": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "down": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    }
+   }
+  }
+ ],
+ "groups": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000001",
+   "name": "base",
+   "origin": [
+    2,
+    0,
+    3
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "visibility": true
+  },
+  {
+   "uuid": "00000000-0000-4000-8000-000000000002",
+   "name": "arm",
+   "origin": [
+    1,
+    2,
+    -3
+   ],
+   "rotation": [
+    10,
+    20,
+    30
+   ],
+   "visibility": true
+  },
+  {
+   "uuid": "00000000-0000-4000-8000-000000000003",
+   "name": "Hand",
+   "origin": [
+    1,
+    12,
+    -3
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "visibility": true
+  }
+ ],
+ "outliner": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000001",
+   "children": [
+    "00000000-0000-4000-8000-000000000005",
+    {
+     "uuid": "00000000-0000-4000-8000-000000000002",
+     "children": [
+      "00000000-0000-4000-8000-000000000006",
+      {
+       "uuid": "00000000-0000-4000-8000-000000000003",
+       "children": [
+        "00000000-0000-4000-8000-000000000007"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000008",
+   "name": "wood.png",
+   "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGPoSbEhCTGMahjVMHw1AADN9SwQiA5PiAAAAABJRU5ErkJggg==",
+   "width": 16,
+   "height": 16,
+   "uv_width": 16,
+   "uv_height": 16
+  }
+ ],
+ "animations": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000004",
+   "name": "idle",
+   "loop": "loop",
+   "length": 1,
+   "animators": {
+    "00000000-0000-4000-8000-000000000001": {
+     "name": "base",
+     "type": "bone",
+     "keyframes": [
+      {
+       "uuid": "00000000-0000-4000-8000-000000000005",
+       "channel": "rotation",
+       "time": 0,
+       "interpolation": "linear",
+       "data_points": [
+        {
+         "x": 0,
+         "y": 0,
+         "z": 0
+        }
+       ]
+      },
+      {
+       "uuid": "00000000-0000-4000-8000-000000000006",
+       "channel": "rotation",
+       "time": 1,
+       "interpolation": "linear",
+       "data_points": [
+        {
+         "x": 0,
+         "y": 90,
+         "z": 0
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

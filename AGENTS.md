@@ -17,6 +17,7 @@ Paradisu Plugin: one jar containing a **Velocity** plugin and a **Paper** plugin
 | `build-logic` | Convention plugin `net.paradisu.java-conventions` (repos, toolchain, Spotless, resource expansion) | - |
 | `dev/` | **Git submodule**: [mcdevtools](https://github.com/Paradisu/mcdevtools) (the `dev` CLI, capture plugin, Liquibase runner as the included Gradle build `mcdevtools`, dev container image). Change it in that repository (see its AGENTS.md) and move the pinned version with `dev update` | - |
 | `integration-tests` | JUnit tests that drive bots against the running dev network (`dev test run`); not part of `./gradlew build` | testkit of mcdevtools |
+| `tools/animation-format` | TypeScript (pnpm): exports Blockbench models to pack assets and the model bundle ([README](tools/animation-format/README.md)); check with `pnpm -r typecheck` and `pnpm --filter "./tools/*" test` | - |
 | `.mcdevtools/` | Paradisu's dev config: `config.toml` (network), templates, seeds, fixtures, layouts, profiles and `extensions/paradisu` (TypeScript). See [.mcdevtools/README.md](.mcdevtools/README.md) | - |
 
 Root project shades everything into `build/libs/ParadisuPlugin.jar`. Dependency versions live only in `gradle/libs.versions.toml`.
@@ -36,7 +37,7 @@ Root project shades everything into `build/libs/ParadisuPlugin.jar`. Dependency 
 ./gradlew :velocity:compileJava  # fast single-module compile check
 ```
 
-There are no unit tests. Compiling proves it builds, not that it works: player-facing behavior is checked with bots in the `integration-tests` module (see [Runtime testing](#runtime-testing-with-dev)). Never claim runtime behavior or a `dev` flow worked unless you ran it.
+The Java code has no unit tests (`tools/*` has its own: `pnpm --filter "./tools/*" test`). Compiling proves it builds, not that it works: player-facing behavior is checked with bots in the `integration-tests` module (see [Runtime testing](#runtime-testing-with-dev)). Never claim runtime behavior or a `dev` flow worked unless you ran it.
 
 ## Runtime testing with `dev`
 

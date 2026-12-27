@@ -1,5 +1,6 @@
 packages:
   - dev/packages/*
   - .mcdevtools/extensions/*
+  - tools/*
 allowBuilds:
   '@pinggy/pinggy': true

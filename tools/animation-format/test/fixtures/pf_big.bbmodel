@@ -1,0 +1,173 @@
+{
+ "meta": {
+  "format_version": "5.0",
+  "model_format": "free",
+  "box_uv": false
+ },
+ "name": "pf_big",
+ "resolution": {
+  "width": 16,
+  "height": 16
+ },
+ "elements": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000007",
+   "name": "slab",
+   "type": "cube",
+   "from": [
+    -40,
+    0,
+    -24
+   ],
+   "to": [
+    40,
+    16,
+    24
+   ],
+   "origin": [
+    0,
+    8,
+    0
+   ],
+   "faces": {
+    "north": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "south": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "east": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "west": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "up": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    },
+    "down": {
+     "uv": [
+      0,
+      0,
+      8,
+      8
+     ],
+     "texture": 0
+    }
+   },
+   "rotation": [
+    0,
+    12,
+    0
+   ]
+  }
+ ],
+ "groups": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000001",
+   "name": "hull",
+   "origin": [
+    3,
+    1,
+    -2
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "visibility": true
+  }
+ ],
+ "outliner": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000001",
+   "children": [
+    "00000000-0000-4000-8000-000000000007"
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000008",
+   "name": "hull.png",
+   "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGMICIgiCTGMahjVMHw1AADfcvoB/niAtwAAAABJRU5ErkJggg==",
+   "width": 16,
+   "height": 16,
+   "uv_width": 16,
+   "uv_height": 16
+  }
+ ],
+ "animations": [
+  {
+   "uuid": "00000000-0000-4000-8000-000000000002",
+   "name": "idle",
+   "loop": "loop",
+   "length": 1,
+   "animators": {
+    "00000000-0000-4000-8000-000000000001": {
+     "name": "hull",
+     "type": "bone",
+     "keyframes": [
+      {
+       "uuid": "00000000-0000-4000-8000-000000000003",
+       "channel": "rotation",
+       "time": 0,
+       "interpolation": "linear",
+       "data_points": [
+        {
+         "x": 0,
+         "y": 0,
+         "z": 0
+        }
+       ]
+      },
+      {
+       "uuid": "00000000-0000-4000-8000-000000000004",
+       "channel": "rotation",
+       "time": 1,
+       "interpolation": "linear",
+       "data_points": [
+        {
+         "x": 0,
+         "y": 90,
+         "z": 0
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ ]
+}
