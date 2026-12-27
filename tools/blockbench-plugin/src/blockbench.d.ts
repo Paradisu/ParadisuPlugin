@@ -37,8 +37,44 @@ declare global {
     showMessageBox(options: { title: string; message: string }): void;
     pickDirectory(options: { title?: string; resource_id?: string }): string | null | undefined;
     on(event: 'saved_state_changed', listener: (data: { saved: boolean }) => void): void;
-    removeListener(event: 'saved_state_changed', listener: (data: { saved: boolean }) => void): void;
+    on(event: TimelineEvent, listener: () => void): void;
+    on(event: 'finished_edit', listener: (data: { aspects?: EditAspects }) => void): void;
+    on(event: 'undo' | 'redo', listener: (data: { entry?: { before?: { aspects?: EditAspects } } }) => void): void;
+    removeListener(event: string, listener: (...data: any[]) => void): void;
   };
+
+  type TimelineEvent = 'timeline_play' | 'timeline_pause' | 'display_animation_frame' | 'select_animation';
+
+  /** What an edit touched. */
+  interface EditAspects {
+    keyframes?: unknown;
+    animations?: unknown;
+  }
+
+  const Timeline: { time: number; playing: boolean; playback_speed: number };
+
+  const BarItems: { looped_animation_playback?: { value: boolean } };
+
+  class Panel {
+    constructor(
+      id: string,
+      options: {
+        name: string;
+        icon: string;
+        condition: { modes: 'animate'[] };
+        default_position: { slot: 'left_bar' | 'right_bar'; height: number };
+        component: { data: () => object; methods: Record<string, (...args: any[]) => void>; template: string };
+      },
+    );
+    delete(): void;
+  }
+
+  interface BlockbenchAnimation {
+    name: string;
+    loop: 'once' | 'hold' | 'loop';
+    length: number;
+    select(): void;
+  }
 
   interface CompileEvent {
     model: { paradisu?: unknown };
@@ -58,8 +94,8 @@ declare global {
 
   /** Blockbench's `Animation`, whose name the DOM also has. */
   interface BlockbenchAnimations {
-    selected: { name: string; select(): void } | null;
-    all: { name: string; select(): void }[];
+    selected: BlockbenchAnimation | null;
+    all: BlockbenchAnimation[];
   }
 
   const Group: { all: { name: string; select(): void }[] };

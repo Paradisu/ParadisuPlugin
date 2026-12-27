@@ -464,7 +464,7 @@ The dev network builds the models in `.mcdevtools/models/` and `integration-test
 
 ### Preview protocol
 
-`PreviewServer` (`paper/.../animation/preview/`) speaks to the [Blockbench plugin](tools/blockbench-plugin/README.md) (`src/client.ts`) over a WebSocket; `PreviewSessions` and `PreviewModel` in `core/.../animation/preview/` hold the codes, sessions and limits. Messages are JSON objects with `v` (protocol version, 1), `type` and, on requests, an `id` that the reply repeats.
+`PreviewServer` (`paper/.../animation/preview/`) speaks to the [Blockbench plugin](tools/blockbench-plugin/README.md) (`src/client.ts`) over a WebSocket; `PreviewSessions` and `PreviewModel` in `core/.../animation/preview/` hold the codes, sessions and limits. Messages are JSON objects with `v` (protocol version, 2), `type` and, on requests, an `id` that the reply repeats.
 
 | Request | Fields | `ok` reply |
 | --- | --- | --- |
@@ -472,9 +472,12 @@ The dev network builds the models in `.mcdevtools/models/` and `integration-test
 | `pair` | `code` | `session` (secret token), `sessionId`, `player` |
 | `resume` | `session` | as `pair` |
 | `model.update` | `name`, `model` (the .bbmodel), `data` (animation JSON), `packHash`, `port`, `path` | `clips`, once the client has the pack |
-| `preview.play`, `preview.stop` | `clip` | |
 | `preview.move` | | |
 | `preview.place` | `name`, `model` (a released model) | |
+
+`preview.state` says where Blockbench's timeline is and has no reply: `clip`, `time` (seconds), `playing`, `speed` (1 is normal), `loop` (`once`, `loop` or `hold`) and `seq`, which counts up so that a late message is dropped. Without a `clip` it hands the preview back to its triggers, which do not run while a state is in charge. It goes from the socket's thread straight to the animation thread, at most 40 a second per session, so keep it free of Bukkit calls. `LiveFollower` (`src/live.ts`) decides when the plugin sends one.
+
+A `model.update` whose pack is unchanged keeps the model and its place in the animation (`ModelInstance.swap`), and only bakes the animations that changed.
 
 The server also sends `error` (`message`) and `pack.status` (`loading`, `loaded`). The pack namespace is `paradisu_preview_<sessionId>`, so a preview cannot replace released assets, and the server builds the pack address itself from `port`, `path` and `packHash`, always on `127.0.0.1`. Keep it that way: nothing a client sends may choose where a player's client connects. A change that older plugins cannot handle needs a new protocol version.
 

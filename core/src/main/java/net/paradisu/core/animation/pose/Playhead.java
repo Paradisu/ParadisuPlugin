@@ -88,7 +88,12 @@ public final class Playhead {
     }
 
     public void speed(float speed) {
-        this.speed = Math.max(0, speed);
+        float next = Math.max(0, speed);
+        // Glides under way were timed for the old speed
+        if (next != this.speed && !this.paused && !this.fresh) {
+            this.jump = 1;
+        }
+        this.speed = next;
     }
 
     public boolean paused() {

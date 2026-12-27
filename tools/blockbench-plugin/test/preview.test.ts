@@ -69,7 +69,7 @@ test('the client matches replies to requests', async () => {
     const statuses: string[] = [];
     client.onStatus = status => statuses.push(status);
     await client.connect('ws://test');
-    const reply = (message: object) => Socket.last.onmessage!({ data: JSON.stringify({ v: 1, ...message }) });
+    const reply = (message: object) => Socket.last.onmessage!({ data: JSON.stringify({ v: 2, ...message }) });
     const first = client.request('hello');
     const second = client.request('preview.play', { clip: 'open' });
     reply({ type: 'pack.status', status: 'loading' });

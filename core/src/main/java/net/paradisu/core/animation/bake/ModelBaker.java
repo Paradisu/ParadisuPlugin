@@ -17,6 +17,9 @@
 
 package net.paradisu.core.animation.bake;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import kr.toxicity.model.api.animation.AnimationIterator;
 import kr.toxicity.model.api.animation.AnimationProgress;
 import kr.toxicity.model.api.animation.keyframe.KeyframeRuntimeContext;
@@ -29,13 +32,19 @@ import net.paradisu.core.animation.pose.BakedClip;
 import net.paradisu.core.animation.pose.BakedModel;
 import net.paradisu.core.animation.pose.Loop;
 import net.paradisu.core.animation.pose.Pose;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * Reads a {@code .bbmodel} and samples everything about its animations, so that playing them is looking up numbers.
@@ -56,6 +65,22 @@ public final class ModelBaker {
      * @throws RuntimeException if the file cannot be read
      */
     public static BakedModel bake(String name, byte[] bbmodel, Map<String, Float> itemScales) {
+        return bake(name, bbmodel, itemScales, null, Set.of());
+    }
+
+    /**
+     * Bakes a model again after an edit.
+     *
+     * @param previous the earlier baking, or null
+     * @param unchanged the animations whose keyframes are as they were then (see {@link #unchangedClips}); they are
+     *     kept as long as the bones are where they were too
+     */
+    public static BakedModel bake(
+            String name,
+            byte[] bbmodel,
+            Map<String, Float> itemScales,
+            @Nullable BakedModel previous,
+            Set<String> unchanged) {
         ModelBlueprint blueprint = BetterModelLibrary.load(name, bbmodel);
         List<Joint> joints = new ArrayList<>();
         collect(blueprint.elements(), -1, new Vector3f(), joints);
@@ -75,9 +100,45 @@ public final class ModelBaker {
         float[] rest = new float[count * Pose.WORLD];
         Pose.compose(parents, restLocal, 0, new boolean[count], 0, rest, 0);
 
+        boolean sameSkeleton = previous != null
+                && previous.bones().equals(bones)
+                && Arrays.equals(previous.parents(), parents)
+                && Arrays.equals(previous.rest(), rest);
         Map<String, BakedClip> clips = new HashMap<>();
-        blueprint.animations().forEach((clip, animation) -> clips.put(clip, bake(clip, animation, joints, parents)));
+        blueprint.animations().forEach((clip, animation) -> {
+            BakedClip kept =
+                    sameSkeleton && unchanged.contains(clip) ? previous.clips().get(clip) : null;
+            clips.put(clip, kept != null ? kept : bake(clip, animation, joints, parents));
+        });
         return new BakedModel(List.copyOf(bones), parents, rest, Map.copyOf(clips));
+    }
+
+    /** The names of the animations which are the same in two versions of a {@code .bbmodel}. */
+    public static Set<String> unchangedClips(byte[] before, byte[] after) {
+        JsonObject a = json(before);
+        JsonObject b = json(after);
+        // Shared by all animations
+        if (!Objects.equals(a.get("animation_variable_placeholders"), b.get("animation_variable_placeholders"))) {
+            return Set.of();
+        }
+        Set<JsonElement> earlier = new HashSet<>();
+        if (a.has("animations")) {
+            a.getAsJsonArray("animations").forEach(earlier::add);
+        }
+        Set<String> same = new HashSet<>();
+        if (b.has("animations")) {
+            b.getAsJsonArray("animations").forEach(animation -> {
+                if (earlier.contains(animation)) {
+                    same.add(animation.getAsJsonObject().get("name").getAsString());
+                }
+            });
+        }
+        return same;
+    }
+
+    private static JsonObject json(byte[] bbmodel) {
+        return JsonParser.parseString(new String(bbmodel, StandardCharsets.UTF_8))
+                .getAsJsonObject();
     }
 
     private static void collect(List<BlueprintElement> elements, int parent, Vector3f at, List<Joint> into) {

@@ -29,6 +29,7 @@ import net.paradisu.core.animation.ViewTracker;
 import net.paradisu.core.animation.bake.ModelBaker;
 import net.paradisu.core.animation.pose.Loop;
 import net.paradisu.core.animation.preview.PreviewModel;
+import net.paradisu.core.animation.preview.PreviewState;
 import net.paradisu.paper.ParadisuPaper;
 import net.paradisu.paper.animation.api.AnimatedInstance;
 import net.paradisu.paper.animation.api.AnimationApi;
@@ -36,6 +37,7 @@ import net.paradisu.paper.animation.api.AnimationAudience;
 import net.paradisu.paper.animation.api.AudienceSelector;
 import net.paradisu.paper.animation.api.FrameListener;
 import net.paradisu.paper.animation.api.PlayOptions;
+import net.paradisu.paper.animation.api.Playback;
 import net.paradisu.paper.animation.api.PlayerSnapshot;
 import net.paradisu.paper.animation.api.TriggerSource;
 import net.paradisu.paper.animation.api.TriggerSourceFactory;
@@ -101,13 +103,21 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
 
     private record GateKey(TriggerKey trigger, @Nullable UUID player) {}
 
+    /** The playback a preview's timeline drives. */
+    private record Control(String clip, Loop loop, Playback playback, boolean playing) {}
+
+    /** A shorter difference from where the timeline is than this is not worth a jump, in seconds. */
+    private static final float DRIFT = 0.1F;
+
     /** One model in the world. Apart from the final fields it belongs to the animation thread. */
     private final class Instance implements AnimatedInstance {
         private final Placement placement;
         /** Null for placements, which follow their selector instead. */
         private final @Nullable AnimationAudience audience;
         /** The model of a preview, which the catalog does not have. */
-        private final ModelCatalog.@Nullable Entry fixed;
+        private ModelCatalog.@Nullable Entry fixed;
+        /** While set, only the timeline plays: looping and other triggers wait. */
+        private @Nullable Control control;
         /** Shared animations started by hand, which survive a change of the model. */
         private final Set<String> playing = new HashSet<>();
         /** Animations played for one player. */
@@ -291,7 +301,8 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
      *
      * @param namespace the resource pack namespace holding its item models
      */
-    public CompletableFuture<ModelCatalog.Entry> compilePreview(PreviewModel model, String namespace) {
+    public CompletableFuture<ModelCatalog.Entry> compilePreview(
+            PreviewModel model, String namespace, @Nullable PreviewModel before, ModelCatalog.@Nullable Entry baked) {
         return CompletableFuture.supplyAsync(
                 () -> new ModelCatalog.Entry(
                         model.packHash(),
@@ -299,9 +310,109 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
                         namespace,
                         model.name(),
                         ModelBaker.bake(
-                                model.name(), model.bbmodel(), model.data().bones()),
+                                model.name(),
+                                model.bbmodel(),
+                                model.data().bones(),
+                                baked == null ? null : baked.model(),
+                                before == null
+                                        ? Set.of()
+                                        : ModelBaker.unchangedClips(before.bbmodel(), model.bbmodel())),
                         model.data()),
                 this.loader);
+    }
+
+    /**
+     * Gives a preview a new baking of its model. It keeps its entities and its place in its animations. Only for a
+     * model whose resource pack is unchanged.
+     */
+    public void swap(AnimatedInstance instance, ModelCatalog.Entry entry) {
+        execute(() -> {
+            Instance target = this.instances.get(instance.name());
+            if (target == null || target.handle == null) {
+                return;
+            }
+            AnimationData before = target.entry.data();
+            target.fixed = entry;
+            target.entry = entry;
+            target.handle.swap(entry.model());
+            if (!before.triggers().equals(entry.data().triggers())) {
+                stopTriggers(target);
+                startTriggers(target);
+                refresh();
+            }
+            target.handle.flush();
+        });
+    }
+
+    /** Puts a preview where the artist's timeline is, and shows it at once. Callable from any thread. */
+    public void control(AnimatedInstance instance, PreviewState state) {
+        execute(() -> {
+            Instance target = this.instances.get(instance.name());
+            if (target == null || target.handle == null) {
+                return;
+            }
+            if (state.clip() == null) {
+                release(target);
+            } else if (hasClip(target, state.clip())) {
+                follow(target, state);
+            }
+            target.handle.flush();
+        });
+    }
+
+    private void follow(Instance instance, PreviewState state) {
+        Control control = instance.control;
+        if (control == null
+                || !control.clip().equals(state.clip())
+                || control.loop() != state.loop()
+                || control.playback().finished()) {
+            stopAll(instance);
+            var options = new PlayOptions(
+                    state.speed(), 0, state.loop(), state.seconds(), !state.playing(), FrameListener.NONE);
+            Playback playback = instance.handle.play(
+                    state.clip(), options.withFrames(frames(instance, state.clip(), null, options)), null);
+            instance.control = new Control(state.clip(), state.loop(), playback, state.playing());
+            return;
+        }
+        Playback playback = control.playback();
+        playback.speed(state.speed());
+        if (!state.playing()) {
+            if (control.playing()) {
+                playback.pause();
+            }
+            playback.seek(state.seconds());
+        } else {
+            if (!control.playing()) {
+                playback.resume();
+            }
+            float length = instance.entry.model().clips().get(state.clip()).lengthTicks() / 20F;
+            float off = Math.abs(playback.time() - state.seconds());
+            // Just before and just after a loop's end are close together
+            if (state.loop() == Loop.LOOP) {
+                off = Math.min(off, Math.abs(length - off));
+            }
+            if (off > DRIFT) {
+                playback.seek(state.seconds());
+            }
+        }
+        instance.control = new Control(control.clip(), control.loop(), playback, state.playing());
+    }
+
+    /** Hands a preview back to its triggers. */
+    private void release(Instance instance) {
+        if (instance.control != null) {
+            instance.control = null;
+            stopAll(instance);
+            instance.loopsStarted.clear();
+        }
+    }
+
+    private void stopAll(Instance instance) {
+        instance.entry.model().clips().keySet().forEach(clip -> {
+            instance.handle.stop(clip, null);
+            instance.viewers.forEach(viewer -> instance.handle.stop(clip, viewer));
+        });
+        instance.personal.clear();
     }
 
     /** Spawns a model compiled by {@link #compilePreview}, visible to one player. */
@@ -548,7 +659,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
 
     /** Looping triggers start with the first viewer, or for each viewer if only some may see them. */
     private void startLoops(Instance instance) {
-        if (instance.handle == null || instance.viewers.isEmpty()) {
+        if (instance.handle == null || instance.viewers.isEmpty() || instance.control != null) {
             return;
         }
         for (TriggerSpec trigger : instance.triggers) {
@@ -576,8 +687,8 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
             return;
         }
         TriggerSpec trigger = instance.triggers.get(index);
-        // Nobody would see it
-        if (instance.viewers.isEmpty() || !hasClip(instance, trigger.clip())) {
+        // Nobody would see it, or the artist's timeline is in charge
+        if (instance.viewers.isEmpty() || instance.control != null || !hasClip(instance, trigger.clip())) {
             return;
         }
         AnimationData.Clip clip = instance.entry.data().clips().get(trigger.clip());
@@ -630,15 +741,18 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
 
     /** Plays the sounds and particles of an animation as it runs, and tells the caller's listener. */
     private FrameListener frames(Instance instance, String name, @Nullable Player only, PlayOptions options) {
-        AnimationData.Clip clip = instance.entry.data().clips().get(name);
-        if (clip == null || clip.effects().isEmpty()) {
-            return options.frames();
-        }
         DisplayInstance handle = instance.handle;
         Location origin = instance.placement.location();
-        boolean looping = options.loop() == Loop.LOOP || (options.loop() == Loop.AS_AUTHORED && clip.looping());
         return (from, to) -> {
             options.frames().advanced(from, to);
+            // Looked up each time: a preview's model changes while it plays
+            AnimationData.Clip clip = instance.entry == null
+                    ? null
+                    : instance.entry.data().clips().get(name);
+            if (clip == null || clip.effects().isEmpty()) {
+                return;
+            }
+            boolean looping = options.loop() == Loop.LOOP || (options.loop() == Loop.AS_AUTHORED && clip.looping());
             for (int tick = from + 1; tick <= to; tick++) {
                 for (EffectSpec effect : clip.effects().at(tick, looping)) {
                     var recipients = instance.viewers.stream()
@@ -678,10 +792,11 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
                         location, MiniMessage.miniMessage().deserialize(text.text())));
             }
         }
-        if ((boxes.isEmpty() && labels.isEmpty()) || (instance.viewers.isEmpty() && !instance.entitiesShown)) {
+        boolean nothing = (boxes.isEmpty() && labels.isEmpty()) || instance.viewers.isEmpty();
+        if (nothing && !instance.entitiesShown) {
             return;
         }
-        instance.entitiesShown = !instance.viewers.isEmpty();
+        instance.entitiesShown = !nothing;
         var state = new EntityLayer.State(instance.name(), boxes, labels, instance.viewers);
         onMainThread(() -> this.entities.apply(state));
     }
@@ -746,6 +861,14 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         Location at = instance.placement.location();
         instance.handle = new DisplayInstance(
                 instance.entry.name(), instance.entry.namespace(), instance.entry.model(), at, this.viewDistance);
+        startTriggers(instance);
+        instance.playing.stream()
+                .filter(clip -> hasClip(instance, clip))
+                .forEach(clip -> playShared(instance, clip, PlayOptions.DEFAULT));
+    }
+
+    private void startTriggers(Instance instance) {
+        Location at = instance.placement.location();
         List<TriggerSpec> own = instance.placement.triggers();
         instance.triggers = own != null ? own : instance.entry.data().triggers();
         for (int i = 0; i < instance.triggers.size(); i++) {
@@ -761,9 +884,6 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
             }
         }
         startSources(instance);
-        instance.playing.stream()
-                .filter(clip -> hasClip(instance, clip))
-                .forEach(clip -> playShared(instance, clip, PlayOptions.DEFAULT));
     }
 
     private void startSources(Instance instance) {
@@ -782,7 +902,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         }
     }
 
-    private void despawn(Instance instance) {
+    private void stopTriggers(Instance instance) {
         instance.sources.forEach(TriggerSource::stop);
         instance.sources.clear();
         for (int i = 0; i < instance.triggers.size(); i++) {
@@ -790,8 +910,13 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         }
         this.gate.forget(key -> key.trigger().instance().equals(instance.name()));
         instance.loopsStarted.clear();
-        instance.personal.clear();
         instance.triggers = List.of();
+    }
+
+    private void despawn(Instance instance) {
+        stopTriggers(instance);
+        instance.control = null;
+        instance.personal.clear();
         instance.entitiesShown = false;
         instance.entry = null;
         if (instance.handle != null) {

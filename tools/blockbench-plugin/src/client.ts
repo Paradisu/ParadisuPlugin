@@ -1,5 +1,5 @@
 /** Speaks the preview protocol of the Paper server's `PreviewServer`. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 export interface Reply {
   v: number;
@@ -26,7 +26,10 @@ interface Pending {
 
 export class PreviewClient {
   onStatus: (status: string) => void = () => {};
-  onClose: () => void = () => {};
+  /** Told the close code, unless the connection was closed with {@link close}. */
+  onClose: (code: number) => void = () => {};
+  /** An error which answers no request, such as a refused {@link send}. */
+  onError: (message: string) => void = () => {};
   private socket: WebSocket | undefined;
   private readonly pending = new Map<number, Pending>();
   private nextId = 1;
@@ -40,11 +43,11 @@ export class PreviewClient {
       };
       socket.onerror = () => reject(new Error(`Could not connect to ${url}`));
       socket.onmessage = event => this.receive(String(event.data));
-      socket.onclose = () => {
+      socket.onclose = event => {
         if (this.socket !== socket) return;
         this.socket = undefined;
         this.fail('The server closed the connection');
-        this.onClose();
+        this.onClose(event?.code ?? 1006);
       };
     });
   }
@@ -72,6 +75,11 @@ export class PreviewClient {
     });
   }
 
+  /** Sends a message which has no reply. Does nothing when not connected. */
+  send(type: string, fields: object = {}): void {
+    this.socket?.send(JSON.stringify({ v: PROTOCOL, type, ...fields }));
+  }
+
   private fail(message: string): void {
     for (const { reject } of this.pending.values()) reject(new Error(message));
     this.pending.clear();
@@ -80,6 +88,7 @@ export class PreviewClient {
   private receive(text: string): void {
     const reply = JSON.parse(text) as Reply;
     if (reply.type === 'pack.status') return this.onStatus(reply.status ?? '');
+    if (reply.id === undefined && reply.type === 'error') return this.onError(reply.message ?? 'The server refused');
     const waiting = reply.id === undefined ? undefined : this.pending.get(reply.id);
     if (!waiting) return;
     this.pending.delete(reply.id!);

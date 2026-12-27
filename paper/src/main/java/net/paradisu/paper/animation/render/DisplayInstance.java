@@ -269,6 +269,28 @@ public final class DisplayInstance implements ModelInstance {
         this.moved = false;
     }
 
+    /**
+     * Sends what a jump or a new playback changed at once, instead of with the next tick. Does not move the animations
+     * on.
+     */
+    public void flush() {
+        var everyone = this.shared.updates();
+        var common = movement();
+        add(common, everyone);
+        for (var entry : this.viewers.entrySet()) {
+            PoseStream stream = this.own.get(entry.getKey());
+            var batch = common;
+            if (stream != null) {
+                batch = movement();
+                add(batch, stream.updates());
+            }
+            if (!batch.isEmpty()) {
+                batch.send(entry.getValue());
+            }
+        }
+        this.moved = false;
+    }
+
     @Override
     public void close() {
         this.viewers.values().forEach(this::removeFrom);

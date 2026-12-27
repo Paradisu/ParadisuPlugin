@@ -13,9 +13,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ModelBakerTest {
@@ -110,6 +113,32 @@ class ModelBakerTest {
         assertEquals(67.5F, Pose.angle(quarter, 0, half, 0), 0.5F);
         int[] keys = model.clips().get("move").keys(model.bone("base"));
         assertTrue(keys.length >= 4, "a three quarter turn is at least three steps");
+    }
+
+    @Test
+    void anEditBakesOnlyWhatChanged() throws IOException {
+        String before = "{\"animations\":[{\"name\":\"a\",\"length\":1},{\"name\":\"b\",\"length\":1}]}";
+        String after = "{\"animations\":[{\"name\":\"a\",\"length\":1},{\"name\":\"b\",\"length\":2}]}";
+        assertEquals(
+                Set.of("a"),
+                ModelBaker.unchangedClips(
+                        before.getBytes(StandardCharsets.UTF_8), after.getBytes(StandardCharsets.UTF_8)));
+
+        var model = JsonParser.parseString(Files.readString(FIXTURE)).getAsJsonObject();
+        var animation = new JsonObject();
+        animation.addProperty("uuid", "a");
+        animation.addProperty("name", "move");
+        animation.addProperty("length", 2);
+        var animations = new JsonArray();
+        animations.add(animation);
+        model.add("animations", animations);
+        byte[] bytes = model.toString().getBytes(StandardCharsets.UTF_8);
+        var items = Map.of("base", 1F, "arm", 2F, "hand", 1F);
+        var first = ModelBaker.bake("pf_nested", bytes, items);
+        var again = ModelBaker.bake("pf_nested", bytes, items, first, Set.of("move"));
+        assertSame(first.clips().get("move"), again.clips().get("move"));
+        var rescaled = ModelBaker.bake("pf_nested", bytes, Map.of("base", 3F), first, Set.of("move"));
+        assertNotSame(first.clips().get("move"), rescaled.clips().get("move"), "other bones");
     }
 
     @Test

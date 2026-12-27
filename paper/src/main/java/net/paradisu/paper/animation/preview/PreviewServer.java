@@ -20,15 +20,16 @@ package net.paradisu.paper.animation.preview;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import net.paradisu.core.animation.preview.PreviewModel;
 import net.paradisu.core.animation.preview.PreviewSessions;
+import net.paradisu.core.animation.preview.PreviewState;
+import net.paradisu.core.animation.preview.RateBudget;
 import net.paradisu.core.utils.ExponentialBackoffLimiter;
 import net.paradisu.paper.ParadisuPaper;
 import net.paradisu.paper.animation.AnimationService;
 import net.paradisu.paper.animation.ModelCatalog;
 import net.paradisu.paper.animation.api.AnimatedInstance;
-import net.paradisu.paper.animation.api.AnimationAudience;
-import net.paradisu.paper.animation.api.PlayOptions;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
@@ -56,13 +57,15 @@ import java.util.UUID;
 
 /**
  * Lets the Blockbench plugin show models to the artist who paired with it, over a WebSocket. Previews are only ever
- * sent to that player, and never enter the catalog. Apart from the socket callbacks, everything runs on the main
- * thread.
+ * sent to that player, and never enter the catalog. Everything runs on the main thread, except the socket callbacks and
+ * {@code preview.state}, which goes from the socket's thread straight to the animation thread so that scrubbing is
+ * immediate.
  */
 public class PreviewServer implements Listener, AutoCloseable {
     public static final String PERMISSION = "paradisu.animation.preview";
     public static final String PLACE_PERMISSION = "paradisu.animation.preview.place";
-    private static final int PROTOCOL = 1;
+    private static final int PROTOCOL = 2;
+    private static final int STATES_PER_SECOND = 40;
     private static final int MAX_MESSAGE_BYTES = 8 * 1024 * 1024;
     private static final int MAX_CONNECTIONS = 32;
     private static final int MAX_SESSIONS = 8;
@@ -71,13 +74,28 @@ public class PreviewServer implements Listener, AutoCloseable {
 
     private record Settings(boolean enabled, String bind, int port) {}
 
+    /** What the socket's thread needs to know about a connection. */
+    private static final class Connection {
+        /** Null until paired. */
+        private volatile @Nullable Preview preview;
+        /** The number of the newest state. Socket thread only. */
+        private long seq = -1;
+    }
+
     /** What one session is showing. */
     private static final class Preview {
         private final PreviewSessions.Session session;
         private WebSocket socket;
         private boolean busy;
+        private final RateBudget states = new RateBudget(STATES_PER_SECOND, System::nanoTime);
+        /** The model last compiled, and what it was compiled from. */
         private ModelCatalog.@Nullable Entry entry;
-        private @Nullable AnimatedInstance instance;
+
+        private @Nullable PreviewModel model;
+        /** The model the instance shows. */
+        private ModelCatalog.@Nullable Entry shown;
+
+        private volatile @Nullable AnimatedInstance instance;
         private @Nullable Location location;
         /** The pack the client has loaded, or is loading. */
         private @Nullable String loadedPack;
@@ -220,6 +238,7 @@ public class PreviewServer implements Listener, AutoCloseable {
             preview.instance.remove();
             preview.instance = null;
         }
+        preview.shown = null;
         Player player = Bukkit.getPlayer(preview.session.player());
         if (player != null && preview.sentPack != null) {
             player.removeResourcePack(preview.packId());
@@ -282,10 +301,11 @@ public class PreviewServer implements Listener, AutoCloseable {
         Preview preview = this.previews.computeIfAbsent(session.id(), id -> new Preview(session, socket));
         if (preview.socket != socket) {
             end(preview);
+            connection(preview.socket).preview = null;
             preview.socket.close(1000, "Connected again");
             preview.socket = socket;
         }
-        socket.setAttachment(session.id());
+        connection(socket).preview = preview;
         JsonObject reply = new JsonObject();
         reply.addProperty("session", session.token());
         reply.addProperty("sessionId", session.id());
@@ -295,9 +315,9 @@ public class PreviewServer implements Listener, AutoCloseable {
 
     /** A message which needs a session. */
     private void command(WebSocket socket, JsonObject message, String type) {
-        String id = socket.getAttachment();
-        Preview preview = id == null ? null : this.previews.get(id);
+        Preview preview = connection(socket).preview;
         if (preview == null
+                || this.previews.get(preview.session.id()) != preview
                 || preview.socket != socket
                 || this.sessions.resume(preview.session.token()).isEmpty()) {
             error(socket, message, "Pair first");
@@ -310,7 +330,6 @@ public class PreviewServer implements Listener, AutoCloseable {
         }
         switch (type) {
             case "model.update" -> update(preview, message, player);
-            case "preview.play", "preview.stop" -> playback(preview, message, type.equals("preview.play"));
             case "preview.move" -> {
                 if (preview.instance == null || preview.busy) {
                     error(socket, message, "There is no preview to move");
@@ -318,7 +337,7 @@ public class PreviewServer implements Listener, AutoCloseable {
                 }
                 preview.location = inFrontOf(player);
                 preview.instance.remove();
-                preview.instance = this.animations.preview(preview.entry, preview.location, player);
+                preview.instance = this.animations.preview(preview.shown, preview.location, player);
                 ok(socket, message, new JsonObject());
             }
             case "preview.place" -> place(preview, message, player);
@@ -341,7 +360,7 @@ public class PreviewServer implements Listener, AutoCloseable {
         preview.busy = true;
         WebSocket socket = preview.socket;
         this.animations
-                .compilePreview(model, "paradisu_preview_" + preview.session.id())
+                .compilePreview(model, "paradisu_preview_" + preview.session.id(), preview.model, preview.entry)
                 .whenComplete((entry, failure) -> onMainThread(() -> {
                     // The preview may have ended or moved to another connection meanwhile
                     if (this.previews.get(preview.session.id()) != preview || preview.socket != socket) {
@@ -358,6 +377,7 @@ public class PreviewServer implements Listener, AutoCloseable {
                         return;
                     }
                     preview.entry = entry;
+                    preview.model = model;
                     preview.waiting = message;
                     if (model.packHash().equals(preview.loadedPack)) {
                         show(preview, online);
@@ -376,13 +396,24 @@ public class PreviewServer implements Listener, AutoCloseable {
     }
 
     private void show(Preview preview, Player player) {
-        if (preview.instance != null) {
-            preview.instance.remove();
+        boolean sameWorld =
+                preview.location != null && preview.location.getWorld().equals(player.getWorld());
+        if (preview.instance != null
+                && sameWorld
+                && preview.shown.packHash().equals(preview.entry.packHash())
+                && preview.shown.name().equals(preview.entry.name())) {
+            // Only the animation data changed: the model stays, at the same time in its animation
+            this.animations.swap(preview.instance, preview.entry);
+        } else {
+            if (preview.instance != null) {
+                preview.instance.remove();
+            }
+            if (!sameWorld) {
+                preview.location = inFrontOf(player);
+            }
+            preview.instance = this.animations.preview(preview.entry, preview.location, player);
         }
-        if (preview.location == null || !preview.location.getWorld().equals(player.getWorld())) {
-            preview.location = inFrontOf(player);
-        }
-        preview.instance = this.animations.preview(preview.entry, preview.location, player);
+        preview.shown = preview.entry;
         JsonObject request = preview.waiting;
         preview.waiting = null;
         preview.busy = false;
@@ -391,20 +422,6 @@ public class PreviewServer implements Listener, AutoCloseable {
         preview.entry.model().clips().keySet().stream().sorted().forEach(clips::add);
         reply.add("clips", clips);
         ok(preview.socket, request, reply);
-    }
-
-    private void playback(Preview preview, JsonObject message, boolean play) {
-        String clip = message.get("clip").getAsString();
-        if (preview.instance == null || !preview.entry.model().clips().containsKey(clip)) {
-            error(preview.socket, message, "The preview has no animation " + clip);
-            return;
-        }
-        if (play) {
-            this.animations.play(preview.instance, clip, PlayOptions.DEFAULT, AnimationAudience.all());
-        } else {
-            this.animations.stop(preview.instance, clip);
-        }
-        ok(preview.socket, message, new JsonObject());
     }
 
     /** Saves a placement of the live model of the same name where the artist stands. */
@@ -476,6 +493,36 @@ public class PreviewServer implements Listener, AutoCloseable {
         }
     }
 
+    /** A {@code preview.state} message, on the socket's thread. There is no reply unless it is wrong. */
+    private void state(WebSocket socket, JsonObject message) {
+        Connection connection = connection(socket);
+        Preview preview = connection.preview;
+        if (preview == null) {
+            error(socket, message, "Pair first");
+            return;
+        }
+        if (!preview.states.tryTake()
+                || this.sessions.resume(preview.session.token()).isEmpty()) {
+            return;
+        }
+        PreviewState state;
+        try {
+            state = PreviewState.parse(message);
+        } catch (IllegalArgumentException e) {
+            error(socket, message, e.getMessage());
+            return;
+        }
+        AnimatedInstance instance = preview.instance;
+        if (state.seq() > connection.seq && instance != null) {
+            connection.seq = state.seq();
+            this.animations.control(instance, state);
+        }
+    }
+
+    private static Connection connection(WebSocket socket) {
+        return socket.getAttachment();
+    }
+
     private void onMainThread(Runnable task) {
         if (this.paradisu.isEnabled()) {
             Bukkit.getScheduler().runTask(this.paradisu, task);
@@ -497,6 +544,7 @@ public class PreviewServer implements Listener, AutoCloseable {
 
         @Override
         public void onOpen(WebSocket socket, ClientHandshake handshake) {
+            socket.setAttachment(new Connection());
             if (getConnections().size() > MAX_CONNECTIONS) {
                 socket.close(1013, "Too many connections");
                 return;
@@ -505,7 +553,7 @@ public class PreviewServer implements Listener, AutoCloseable {
                     .runTaskLater(
                             PreviewServer.this.paradisu,
                             () -> {
-                                if (socket.isOpen() && socket.getAttachment() == null) {
+                                if (socket.isOpen() && connection(socket).preview == null) {
                                     socket.close(1008, "Did not pair in time");
                                 }
                             },
@@ -521,6 +569,10 @@ public class PreviewServer implements Listener, AutoCloseable {
                 error(socket, null, "Not a JSON message");
                 return;
             }
+            if (isState(message)) {
+                state(socket, message);
+                return;
+            }
             onMainThread(() -> {
                 try {
                     handle(socket, message);
@@ -529,6 +581,14 @@ public class PreviewServer implements Listener, AutoCloseable {
                     error(socket, message, "The server could not understand the message");
                 }
             });
+        }
+
+        /** States of another protocol version are answered like any other message. */
+        private boolean isState(JsonObject message) {
+            return message.get("type") instanceof JsonPrimitive type
+                    && type.getAsString().equals("preview.state")
+                    && message.get("v") instanceof JsonPrimitive version
+                    && version.getAsString().equals(Integer.toString(PROTOCOL));
         }
 
         @Override

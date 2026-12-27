@@ -6,25 +6,33 @@ title = "Paradisu: Blockbench preview"
 on = "lobby"
 
 [[tests]]
-id = "no-reload"
-title = "An animation-only edit previews without loading a pack again"
+id = "scrub"
+title = "Scrubbing in Blockbench moves the model in game"
 setup = ["lp user {player} permission set paradisu.animation.preview true"]
-steps = ["Run /animation pair, connect Blockbench to ws://127.0.0.1:8765 with the code, and preview pf_demo", "Accept the pack and compare the model with Blockbench", "Change only a keyframe, then preview again"]
-expect = "The model appears in front of you, and the second preview shows the new motion without any pack loading screen"
+steps = ["Run /animation pair, connect from the Paradisu panel (Animate mode) to ws://127.0.0.1:8765, and press Send model", "Drag the playhead back and forth, then stop", "Press play, change the playback speed, pause"]
+expect = "The model follows the playhead with no noticeable delay, stops exactly where Blockbench stops, and plays and pauses with it"
+cleanup = ["lp user {player} permission unset paradisu.animation.preview"]
+
+[[tests]]
+id = "edit"
+title = "A keyframe edit shows without saving or loading a pack"
+setup = ["lp user {player} permission set paradisu.animation.preview true"]
+steps = ["With Live ticked, move a keyframe and do not save", "Undo"]
+expect = "The model in game takes the new pose within a moment, then the old one, with no pack loading screen and without disappearing"
 cleanup = ["lp user {player} permission unset paradisu.animation.preview"]
 
 [[tests]]
 id = "texture"
 title = "A texture edit reaches the client"
 setup = ["lp user {player} permission set paradisu.animation.preview true"]
-steps = ["Pair if asked, paint a visible change on a texture and preview again"]
-expect = "The client loads the pack once and the model shows the new texture, with no missing-texture cubes"
+steps = ["Paint a visible change on a texture", "Save"]
+expect = "Nothing changes until the save; then the client loads the pack once and shows the new texture, with no missing-texture cubes"
 cleanup = ["lp user {player} permission unset paradisu.animation.preview"]
 
 [[tests]]
 id = "plugin"
-title = "The plugin works inside Blockbench"
+title = "The panel works inside Blockbench"
 setup = ["lp user {player} permission set paradisu.animation.preview true"]
-steps = ["Turn on Paradisu: Preview on save, change something and save", "Add a trigger and a text, save, close the model and open it again", "Remove trigger lists the trigger you added", "Close Blockbench"]
-expect = "Saving updates the preview, the trigger and text survive reopening, errors are readable, and closing Blockbench removes the preview"
+steps = ["Add a trigger and a text in the panel, save, close the model and open it again", "Untick Live and walk up to the model", "Close Blockbench"]
+expect = "The trigger and text survive reopening, the trigger works with Live off, problems are readable, and closing Blockbench removes the preview"
 cleanup = ["lp user {player} permission unset paradisu.animation.preview"]

@@ -100,7 +100,7 @@ The Velocity `paradisu.yml` has `local-files` (`port`, `bind`, `files`; off by d
 
 #### Previewing from Blockbench
 
-The [Blockbench plugin](tools/blockbench-plugin/README.md) shows an artist their model in game, to them alone. Off by default; in the Paper `paradisu.yml`:
+The [Blockbench plugin](tools/blockbench-plugin/README.md) shows an artist their model in game, to them alone, and follows Blockbench as they scrub, play and edit it. Off by default; in the Paper `paradisu.yml`:
 
 ```yaml
 animations:

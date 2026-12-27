@@ -1,5 +1,6 @@
 package net.paradisu.it;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.paradisu.mcdevtools.testkit.bot.Bot;
@@ -9,11 +10,13 @@ import net.paradisu.mcdevtools.testkit.junit.AllowLog;
 import net.paradisu.mcdevtools.testkit.junit.Bots;
 import net.paradisu.mcdevtools.testkit.junit.McDevTest;
 import net.paradisu.mcdevtools.testkit.junit.Network;
+import org.cloudburstmc.math.imaginary.Quaternionf;
 import org.geysermc.mcprotocollib.protocol.data.game.ResourcePackStatus;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
 import org.geysermc.mcprotocollib.protocol.packet.common.clientbound.ClientboundResourcePackPushPacket;
 import org.geysermc.mcprotocollib.protocol.packet.common.serverbound.ServerboundResourcePackPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.ClientboundAddEntityPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.ClientboundSetEntityDataPacket;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -24,6 +27,7 @@ import java.net.http.WebSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -33,6 +37,7 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -42,6 +47,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @McDevTest
 class PreviewTest {
     private static final String PERMISSION = "paradisu.animation.preview";
+    /** The entity metadata index of a display's left rotation. */
+    private static final int LEFT_ROTATION = 13;
+
     private static final String PACK_HASH = "0123456789012345678901234567890123456789";
 
     /** Stands in for the plugin in Blockbench. */
@@ -84,10 +92,25 @@ class PreviewTest {
 
         private void send(String type, String... fields) {
             JsonObject message = new JsonObject();
-            message.addProperty("v", 1);
+            message.addProperty("v", 2);
             message.addProperty("type", type);
             for (int i = 0; i < fields.length; i += 2) {
                 message.addProperty(fields[i], fields[i + 1]);
+            }
+            this.socket.sendText(message.toString(), true).join();
+        }
+
+        /** Where the timeline is. There is no reply. */
+        private void state(long seq, String clip, double time, boolean playing) {
+            JsonObject message = new JsonObject();
+            message.addProperty("v", 2);
+            message.addProperty("type", "preview.state");
+            message.addProperty("seq", seq);
+            if (clip != null) {
+                message.addProperty("clip", clip);
+                message.addProperty("time", time);
+                message.addProperty("playing", playing);
+                message.addProperty("loop", "once");
             }
             this.socket.sendText(message.toString(), true).join();
         }
@@ -119,7 +142,10 @@ class PreviewTest {
     }
 
     private static Bot join(Bots bots, Network network, String name) {
-        Bot bot = bots.join(BotOptions.named(name).target("lobby").via(Via.DIRECT));
+        Bot bot = bots.join(BotOptions.named(name)
+                .target("lobby")
+                .via(Via.DIRECT)
+                .keepPackets(ClientboundSetEntityDataPacket.class));
         network.instance("lobby").console("tp " + name + " 300 56 300", Duration.ofMillis(200));
         pause(500);
         return bot;
@@ -135,26 +161,116 @@ class PreviewTest {
         return matcher.group(1);
     }
 
-    private static String animation() {
-        return "{\"bones\":{\"screen\":1},\"animations\":{\"open\":{\"length\":1,\"loop\":\"once\",\"effects\":"
-                + "[{\"tick\":0,\"type\":\"sound\",\"id\":\"paradisu:it.preview\"}]}}}";
+    private static String animation(String sound) {
+        return "{\"bones\":{\"screen\":1},\"animations\":{\"open\":{\"length\":2,\"loop\":\"once\",\"effects\":"
+                + "[{\"tick\":0,\"type\":\"sound\",\"id\":\"" + sound + "\"}]}}}";
+    }
+
+    private static JsonObject numbers(double... values) {
+        JsonObject point = new JsonObject();
+        point.addProperty("x", values[0]);
+        point.addProperty("y", values[1]);
+        point.addProperty("z", values[2]);
+        return point;
+    }
+
+    /** A turn of the screen around the vertical, from none at the start to {@code degrees} two seconds in. */
+    private static JsonObject turn(double degrees) {
+        JsonArray keyframes = new JsonArray();
+        for (int i = 0; i < 2; i++) {
+            JsonArray points = new JsonArray();
+            points.add(numbers(0, i * degrees, 0));
+            JsonObject keyframe = new JsonObject();
+            keyframe.addProperty("channel", "rotation");
+            keyframe.addProperty("time", i * 2);
+            keyframe.addProperty("uuid", "turn" + i);
+            keyframe.addProperty("interpolation", "linear");
+            keyframe.add("data_points", points);
+            keyframes.add(keyframe);
+        }
+        JsonObject animator = new JsonObject();
+        animator.addProperty("name", "screen");
+        animator.addProperty("type", "bone");
+        animator.add("keyframes", keyframes);
+        return animator;
     }
 
     private static void update(Blockbench blockbench) throws IOException {
-        String model = Files.readString(
-                        Path.of("..", "tools", "animation-format", "test", "fixtures", "pf_animated.bbmodel"))
-                .replaceFirst("\"name\"\\s*:\\s*\"idle\"", "\"name\":\"open\"")
-                .replaceFirst("\"loop\"\\s*:\\s*\"loop\"", "\"loop\":\"once\"");
+        update(blockbench, 80, "paradisu:it.preview");
+    }
+
+    private static void update(Blockbench blockbench, double degrees, String sound) throws IOException {
+        JsonObject root = JsonParser.parseString(Files.readString(
+                        Path.of("..", "tools", "animation-format", "test", "fixtures", "pf_animated.bbmodel")))
+                .getAsJsonObject();
+        String screen = find(root, "groups", "screen");
+        JsonObject animators = new JsonObject();
+        animators.add(screen, turn(degrees));
+        JsonObject clip = new JsonObject();
+        clip.addProperty("uuid", "open");
+        clip.addProperty("name", "open");
+        clip.addProperty("loop", "once");
+        clip.addProperty("length", 2);
+        clip.add("animators", animators);
+        JsonArray clips = new JsonArray();
+        clips.add(clip);
+        root.add("animations", clips);
+        String model = root.toString();
         JsonObject message = new JsonObject();
-        message.addProperty("v", 1);
+        message.addProperty("v", 2);
         message.addProperty("type", "model.update");
         message.addProperty("name", "it_preview");
         message.addProperty("model", model);
-        message.addProperty("data", animation());
+        message.addProperty("data", animation(sound));
         message.addProperty("packHash", PACK_HASH);
         message.addProperty("path", "abcdefgh12345678");
         message.addProperty("port", 4321);
         blockbench.socket.sendText(message.toString(), true).join();
+    }
+
+    /** The id of the named group, wherever the model file keeps the names. */
+    private static String find(JsonObject root, String list, String name) {
+        for (var element : root.getAsJsonArray(list)) {
+            if (element.getAsJsonObject().get("name").getAsString().equalsIgnoreCase(name)) {
+                return element.getAsJsonObject().get("uuid").getAsString();
+            }
+        }
+        throw new AssertionError("No group " + name);
+    }
+
+    /** The rotation of the last bone posed since the mark. */
+    private static Quaternionf rotation(Bot bot, long mark) {
+        var rotations = bot.packets().since(mark).stream()
+                .filter(e -> e.inbound() && e.packet() instanceof ClientboundSetEntityDataPacket)
+                .flatMap(e -> Arrays.stream(((ClientboundSetEntityDataPacket) e.packet()).getMetadata()))
+                .filter(value -> value.getId() == LEFT_ROTATION && value.getValue() instanceof Quaternionf)
+                .map(value -> (Quaternionf) value.getValue())
+                .toList();
+        assertFalse(rotations.isEmpty(), "No bone was posed");
+        return rotations.getLast();
+    }
+
+    /** How far the last bone posed since the mark is turned from {@code rest}, in degrees. */
+    private static double turned(Quaternionf rest, Bot bot, long mark) {
+        Quaternionf now = rotation(bot, mark);
+        double dot = rest.getX() * now.getX()
+                + rest.getY() * now.getY()
+                + rest.getZ() * now.getZ()
+                + rest.getW() * now.getW();
+        return Math.toDegrees(2 * Math.acos(Math.min(1, Math.abs(dot))));
+    }
+
+    /** Sends a state and waits for the pose it asks for. @return the milliseconds until the pose arrived */
+    private static double seek(Bot bot, Blockbench blockbench, long seq, double time) {
+        long mark = bot.packets().mark();
+        long sent = System.nanoTime();
+        blockbench.state(seq, "open", time, false);
+        bot.awaitPacket(ClientboundSetEntityDataPacket.class, p -> true, Duration.ofSeconds(5), mark);
+        return (System.nanoTime() - sent) / 1e6;
+    }
+
+    private static long poses(Bot bot, long mark) {
+        return count(bot, mark, p -> p instanceof ClientboundSetEntityDataPacket);
     }
 
     private static long count(Bot bot, long mark, Predicate<Object> packet) {
@@ -196,7 +312,7 @@ class PreviewTest {
         pause(500);
         String code = pairingCode(artist);
         try (Blockbench blockbench = new Blockbench()) {
-            blockbench.send("preview.play", "clip", "open");
+            blockbench.state(1, "open", 0, true);
             assertEquals("Pair first", blockbench.next("error").get("message").getAsString());
 
             blockbench.send("pair", "code", code);
@@ -218,26 +334,63 @@ class PreviewTest {
             pause(1000);
             assertTrue(displays(artist, mark) > 0, "the artist sees the model");
 
-            blockbench.send("preview.play", "clip", "open");
-            blockbench.next("ok");
+            blockbench.state(1, "open", 0, true);
             pause(1000);
-            assertEquals(1, bells(artist, mark));
-            blockbench.send("preview.play", "clip", "shut");
-            blockbench.next("error");
+            assertEquals(1, bells(artist, mark), "played");
+            blockbench.state(2, "shut", 0, true);
+            blockbench.state(3, "open", 0.5, false);
+            pause(500);
 
-            // The same pack is not sent twice, so an edit of only the animation appears at once
+            // Scrubbing shows the pose of that moment, soon, and in silence
+            long scrub = artist.packets().mark();
+            double slowest = seek(artist, blockbench, 4, 0);
+            Quaternionf rest = rotation(artist, scrub);
+            scrub = artist.packets().mark();
+            slowest = Math.max(slowest, seek(artist, blockbench, 5, 1.5));
+            assertEquals(60, turned(rest, artist, scrub), 1, "three quarters of the way");
+            scrub = artist.packets().mark();
+            slowest = Math.max(slowest, seek(artist, blockbench, 6, 0.25));
+            assertEquals(10, turned(rest, artist, scrub), 1, "an eighth of the way");
+            assertTrue(slowest < 60, "took " + slowest + " ms");
+            assertEquals(1, bells(artist, mark), "seeking is silent");
+
+            // A state which arrives late is dropped
+            long late = artist.packets().mark();
+            blockbench.state(5, "open", 1.5, false);
+            pause(500);
+            assertEquals(0, poses(artist, late), "out of order");
+
+            // More than 40 a second are dropped
+            long flood = artist.packets().mark();
+            for (int i = 0; i < 200; i++) {
+                blockbench.state(100 + i, "open", i % 2 == 0 ? 0.5 : 1.5, false);
+            }
+            pause(1500);
+            long answered = poses(artist, flood);
+            assertTrue(answered >= 30 && answered <= 60, answered + " poses for 200 states");
+
+            // An edit of only the animation: same pack, same model, same moment, new pose and sound
+            pause(1000);
+            blockbench.state(1000, "open", 1, false);
+            pause(500);
             long again = artist.packets().mark();
-            update(blockbench);
+            update(blockbench, 120, "paradisu:it.edited");
             blockbench.next("ok");
             pause(1000);
-            assertEquals(0, packs(artist, again));
-            assertTrue(displays(artist, again) > 0);
+            assertEquals(0, packs(artist, again), "no pack");
+            assertEquals(0, displays(artist, again), "no respawn");
+            assertEquals(60, turned(rest, artist, again), 1, "the edited pose at the same time");
+
+            // Without a clip the preview goes back to rest, and its triggers take over
+            blockbench.state(1001, null, 0, false);
+            pause(500);
 
             blockbench.send("preview.place", "name", "itPlaced", "model", "it_preview");
             blockbench.next("error");
 
             assertEquals(0, displays(bystander, other), "model");
             assertEquals(0, bells(bystander, other), "sound");
+            assertEquals(0, poses(bystander, other), "poses");
             assertEquals(0, packs(bystander, other), "pack");
 
             network.instance("lobby").console("lp user itArtist permission set " + PERMISSION + " false");
