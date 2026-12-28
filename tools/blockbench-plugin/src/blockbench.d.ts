@@ -36,7 +36,14 @@ declare global {
       width?: number;
       form?: Record<string, FormField>;
       lines?: string[];
-      component?: { data: () => object; methods?: Record<string, (...args: any[]) => void>; template: string; mounted?: () => void; destroyed?: () => void };
+      component?: {
+        data: () => object;
+        computed?: Record<string, (...args: any[]) => any>;
+        methods?: Record<string, (...args: any[]) => any>;
+        template: string;
+        mounted?: (this: any) => void;
+        destroyed?: () => void;
+      };
       buttons?: string[];
       onConfirm?: (result: Record<string, any>) => void;
       onCancel?: () => void;
@@ -104,6 +111,7 @@ declare global {
 
   interface EffectAnimatorData {
     [channel: string]: import('./overlay.ts').EffectKeyframeData[] | undefined;
+    addKeyframe?: (data: { channel: string; time: number; data_points: Record<string, any>[] }) => unknown;
   }
 
   interface BoneKeyframeData {
@@ -179,11 +187,23 @@ declare global {
     children: unknown[];
     paradisu_text_display?: string;
     paradisu_camera?: string;
+    paradisu_particle_emitter?: string;
     select(): void;
     addTo(parent?: BlockbenchGroup): BlockbenchGroup;
     init(): BlockbenchGroup;
     createUniqueName(): void;
   }
+
+  interface BlockbenchLocator {
+    uuid: string;
+    name: string;
+    position: [number, number, number];
+    mesh?: THREE.Object3D;
+  }
+
+  const Locator: {
+    all: BlockbenchLocator[];
+  };
 
   const Group: {
     new (options?: { name?: string; origin?: [number, number, number] }): BlockbenchGroup;
@@ -196,6 +216,7 @@ declare global {
     selected?: {
       camera: THREE.PerspectiveCamera;
       controls?: { target: THREE.Vector3; update(): void };
+      render?: () => void;
     };
   };
 
@@ -258,6 +279,7 @@ declare global {
       copy(q: Quaternion): Quaternion;
       invert(): Quaternion;
       multiply(q: Quaternion): Quaternion;
+      premultiply(q: Quaternion): Quaternion;
     }
     class Object3D {
       name: string;
@@ -276,8 +298,34 @@ declare global {
     }
     class Group extends Object3D {}
     class PerspectiveCamera extends Object3D {
+      constructor(fov?: number, aspect?: number, near?: number, far?: number);
       fov: number;
+      aspect: number;
       updateProjectionMatrix(): void;
+    }
+    class Scene extends Object3D {}
+    class GridHelper extends Object3D {
+      constructor(size?: number, divisions?: number, color1?: number, color2?: number);
+    }
+    class AxesHelper extends Object3D {
+      constructor(size?: number);
+    }
+    class WebGLRenderer {
+      constructor(options?: { canvas?: unknown; antialias?: boolean; alpha?: boolean });
+      setPixelRatio(ratio: number): void;
+      setSize(width: number, height: number, updateStyle?: boolean): void;
+      render(scene: Scene, camera: PerspectiveCamera): void;
+      dispose(): void;
+    }
+    class ShaderMaterial {
+      constructor(options: {
+        uniforms?: Record<string, { value: unknown }>;
+        vertexShader: string;
+        fragmentShader: string;
+        transparent?: boolean;
+        depthWrite?: boolean;
+      });
+      dispose(): void;
     }
     class CanvasTexture {
       constructor(canvas: unknown);
@@ -345,9 +393,9 @@ declare global {
       dispose(): void;
     }
     class Points extends Object3D {
-      constructor(geometry: BufferGeometry, material: PointsMaterial);
+      constructor(geometry: BufferGeometry, material: PointsMaterial | ShaderMaterial);
       geometry: BufferGeometry;
-      material: PointsMaterial;
+      material: PointsMaterial | ShaderMaterial;
     }
   }
 

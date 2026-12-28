@@ -39,6 +39,14 @@ export interface CameraConfig {
   pathColor?: string;
 }
 
+export interface ParticleEmitterNodeConfig {
+  preset: string;
+  showShape?: boolean;
+  shapeColor?: string;
+  previewLoop?: boolean;
+  audience?: string;
+}
+
 export interface BBFace {
   uv?: [number, number, number, number];
   rotation?: number;
@@ -65,6 +73,7 @@ export interface BBGroup {
   origin?: Vec3;
   paradisu_text_display?: TextDisplayConfig | string;
   paradisu_camera?: CameraConfig | string;
+  paradisu_particle_emitter?: ParticleEmitterNodeConfig | string;
 }
 
 /** An outliner entry is an element uuid, or a bone with children. Blockbench 5 keeps bone data in `groups`. */

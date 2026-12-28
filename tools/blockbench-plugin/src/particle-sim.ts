@@ -1,9 +1,11 @@
 /**
- * Deterministic seeded Java particle simulator matching Java's `ParticleBaker.java` (Mulberry32 PRNG).
- * Pure TypeScript (no Blockbench globals) so it can be unit-tested and shared between the Particle Editor
- * preview canvas and the main 3D viewport.
+ * Deterministic seeded Java particle simulator matching Java's `ParticleBaker.java` (Mulberry32 PRNG)
+ * and Minecraft Java Edition 26.3's client-side particle physics (gravity, friction, lifetime, size/alpha curves,
+ * dust_color_transition interpolation, and sub-tick smooth playback).
+ * Pure TypeScript (no Blockbench globals) so it can be unit-tested and shared between Particle Studio and the 3D viewport.
  */
 import type { JavaParticleEffect } from '@paradisu/animation-format';
+import { getParticleDef, type JavaParticleDef, type SpriteKind } from './particle-catalog.ts';
 
 export interface SimulatedParticle {
   /** Position in blocks relative to emitter origin. */
@@ -14,8 +16,18 @@ export interface SimulatedParticle {
   r: number;
   g: number;
   b: number;
-  /** Visual size multiplier. */
+  /** Alpha in 0..1. */
+  a: number;
+  /** World-space quad size in blocks. */
   size: number;
+  /** Sprite kind for atlas UV lookup. */
+  sprite: SpriteKind;
+  /** Flipbook frame index (0-based). */
+  frame: number;
+  /** Whether the particle renders fullbright. */
+  emissive: boolean;
+  /** Normalized lifetime progress 0..1. */
+  ageProgress: number;
 }
 
 class Mulberry32 {
@@ -31,40 +43,72 @@ class Mulberry32 {
   }
 }
 
-function parseHexRgb(hex: string | undefined): [number, number, number] {
+function parseHexRgba(hex: string | undefined): [number, number, number, number] {
   const clean = (hex ?? '#ffffff').replace(/^#/, '');
-  const rgb = clean.length === 8 ? clean.slice(2) : clean;
-  const n = parseInt(rgb, 16);
-  if (Number.isNaN(n)) return [1, 1, 1];
-  return [((n >> 16) & 0xff) / 255, ((n >> 8) & 0xff) / 255, (n & 0xff) / 255];
+  if (clean.length === 8) {
+    const a = parseInt(clean.slice(0, 2), 16);
+    const n = parseInt(clean.slice(2), 16);
+    if (!Number.isNaN(a) && !Number.isNaN(n)) {
+      return [((n >> 16) & 0xff) / 255, ((n >> 8) & 0xff) / 255, (n & 0xff) / 255, a / 255];
+    }
+  }
+  const n = parseInt(clean, 16);
+  if (Number.isNaN(n)) return [1, 1, 1, 1];
+  return [((n >> 16) & 0xff) / 255, ((n >> 8) & 0xff) / 255, (n & 0xff) / 255, 1];
 }
 
-function sampleColor(effect: JavaParticleEffect, progress: number): [number, number, number] {
+function lerp3(
+  a: [number, number, number],
+  b: [number, number, number],
+  t: number,
+): [number, number, number] {
+  const f = Math.min(1, Math.max(0, t));
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+}
+
+function sampleColor(
+  effect: JavaParticleEffect,
+  def: JavaParticleDef,
+  ageProgress: number,
+  emitterProgress: number,
+  paletteRoll: number,
+): [number, number, number, number] {
   const grad = effect.data?.colorGradient;
-  if (grad && grad.length > 0) {
+  if (grad && grad.length > 0 && (def.dataKind === 'dust' || def.dataKind === 'dust_transition' || def.dataKind === 'color' || def.dataKind === 'spell')) {
     const sorted = [...grad].sort((a, b) => a.stop - b.stop);
-    if (progress <= sorted[0].stop) return parseHexRgb(sorted[0].color);
-    if (progress >= sorted[sorted.length - 1].stop) return parseHexRgb(sorted[sorted.length - 1].color);
+    const t = effect.motion.mode === 'parametric' ? ageProgress : emitterProgress;
+    if (t <= sorted[0].stop) return parseHexRgba(sorted[0].color);
+    if (t >= sorted[sorted.length - 1].stop) return parseHexRgba(sorted[sorted.length - 1].color);
     for (let i = 0; i < sorted.length - 1; i++) {
       const a = sorted[i];
       const b = sorted[i + 1];
-      if (progress >= a.stop && progress <= b.stop) {
-        const f = b.stop === a.stop ? 0 : (progress - a.stop) / (b.stop - a.stop);
-        const ca = parseHexRgb(a.color);
-        const cb = parseHexRgb(b.color);
-        return [ca[0] + (cb[0] - ca[0]) * f, ca[1] + (cb[1] - ca[1]) * f, ca[2] + (cb[2] - ca[2]) * f];
+      if (t >= a.stop && t <= b.stop) {
+        const f = b.stop === a.stop ? 0 : (t - a.stop) / (b.stop - a.stop);
+        const ca = parseHexRgba(a.color);
+        const cb = parseHexRgba(b.color);
+        return [
+          ca[0] + (cb[0] - ca[0]) * f,
+          ca[1] + (cb[1] - ca[1]) * f,
+          ca[2] + (cb[2] - ca[2]) * f,
+          ca[3] + (cb[3] - ca[3]) * f,
+        ];
       }
     }
   }
-  if (effect.data?.color) return parseHexRgb(effect.data.color);
-  // Sensible default preview tint by vanilla particle id
-  const id = effect.particle.replace(/^minecraft:/, '');
-  if (id.includes('flame')) return [1, 0.55, 0.1];
-  if (id.includes('soul')) return [0.2, 0.85, 0.95];
-  if (id.includes('smoke') || id.includes('ash')) return [0.45, 0.45, 0.45];
-  if (id.includes('portal') || id.includes('witch')) return [0.7, 0.2, 1];
-  if (id.includes('heart')) return [1, 0.2, 0.3];
-  return [0.95, 0.95, 1];
+  if (def.dataKind === 'dust_transition') {
+    const from = parseHexRgba(effect.data?.color ?? def.defaultColor);
+    const to = parseHexRgba(effect.data?.toColor ?? '#ffffff');
+    const rgb = lerp3([from[0], from[1], from[2]], [to[0], to[1], to[2]], ageProgress);
+    return [rgb[0], rgb[1], rgb[2], 1];
+  }
+  if (def.dataKind === 'dust' || def.dataKind === 'color' || def.dataKind === 'spell' || def.dataKind === 'trail') {
+    return parseHexRgba(effect.data?.color ?? def.defaultColor);
+  }
+  if (def.colorPalette && def.colorPalette.length > 0) {
+    const idx = Math.floor(paletteRoll * def.colorPalette.length) % def.colorPalette.length;
+    return parseHexRgba(def.colorPalette[idx]);
+  }
+  return parseHexRgba(def.defaultColor);
 }
 
 function sampleShape(rng: Mulberry32, effect: JavaParticleEffect): [number, number, number] {
@@ -168,23 +212,74 @@ function computeDirection(
   return [dx, dy, dz];
 }
 
+function applySizeCurve(baseSize: number, curve: JavaParticleDef['sizeCurve'], t: number): number {
+  const f = Math.min(1, Math.max(0, t));
+  switch (curve) {
+    case 'shrink':
+      return baseSize * Math.max(0.08, 1 - f * f);
+    case 'grow':
+      return baseSize * (0.55 + f * 0.85);
+    case 'pop':
+      return baseSize * (f < 0.2 ? 0.5 + f * 2.5 : 1.0 - (f - 0.2) * 0.35);
+    case 'pulse':
+      return baseSize * Math.sin(f * Math.PI);
+    default:
+      return baseSize;
+  }
+}
+
+function applyAlphaCurve(baseAlpha: number, curve: JavaParticleDef['alphaCurve'], t: number): number {
+  const f = Math.min(1, Math.max(0, t));
+  switch (curve) {
+    case 'fade_out':
+      return baseAlpha * Math.max(0, 1 - f * f);
+    case 'fade_in_out':
+      return baseAlpha * Math.sin(f * Math.PI);
+    default:
+      return baseAlpha;
+  }
+}
+
+/** Estimates total baked server spawns (capped at 500 by ParticleBaker.java). */
+export function estimateBakedSpawns(effect: JavaParticleEffect): number {
+  const durationTicks = Math.max(0, Math.round((effect.emitter.duration ?? 0) * 20));
+  const rawCount = effect.emitter.rateMode === 'instant'
+    ? Math.round(effect.emitter.count)
+    : Math.floor((effect.emitter.count / 20) * (durationTicks + 1));
+  if (effect.motion.mode === 'parametric') {
+    const lifeTicks = Math.max(1, Math.round((effect.motion.particleLifetime ?? 1) * 20));
+    const interval = Math.max(1, Math.round(effect.motion.sampleIntervalTicks ?? 2));
+    const samplesPerParticle = Math.floor(lifeTicks / interval) + 1;
+    return Math.min(500, rawCount * samplesPerParticle);
+  }
+  return Math.min(500, rawCount);
+}
+
 /**
  * Simulates all particles visible at `elapsedSeconds` since the effect was triggered.
  */
 export function simulateParticlesAt(effect: JavaParticleEffect, elapsedSeconds: number): SimulatedParticle[] {
   if (elapsedSeconds < 0) return [];
+  const def = getParticleDef(effect.particle);
+  // Spawn PRNG stays 100% locked to ParticleBaker.java
   const rng = new Mulberry32(effect.seed ?? 1337);
+  // Separate client visual PRNG so client-only jitter/lifetime never desyncs spawn positions from Java
+  const clientRng = new Mulberry32(((effect.seed ?? 1337) ^ 0x9e3779b9) | 0);
+
   const durationTicks = Math.max(0, Math.round((effect.emitter.duration ?? 0) * 20));
-  const lifeTicks = Math.max(1, Math.round((effect.motion.particleLifetime ?? 1) * 20));
   const nowTick = elapsedSeconds * 20;
   const maxParticles = Math.min(500, effect.emitter.maxParticles ?? 500);
   const speed = effect.motion.speed ?? 0.1;
+  const isParametric = effect.motion.mode === 'parametric';
+  const paramLifeTicks = Math.max(1, Math.round((effect.motion.particleLifetime ?? 1) * 20));
   const gravity = effect.motion.gravity ?? 0;
   const drag = effect.motion.drag ?? 0;
   const orbitRadPerTick = ((effect.motion.orbitSpeed ?? 0) * Math.PI) / 180 / 20;
   const gravPerTick = gravity / 400;
   const center = effect.emitter.shape.offset ?? [0, 0, 0];
-  const size = effect.data?.scale ?? 1;
+  const dustScale = def.dataKind === 'dust' || def.dataKind === 'dust_transition'
+    ? Math.min(4, Math.max(0.1, effect.data?.scale ?? 1))
+    : 1;
 
   const out: SimulatedParticle[] = [];
   let emitted = 0;
@@ -199,38 +294,136 @@ export function simulateParticlesAt(effect: JavaParticleEffect, elapsedSeconds: 
       toEmit = Math.floor(accumulator);
       accumulator -= toEmit;
     }
+    const emitterProgress = durationTicks > 0 ? dt / durationTicks : 0;
+
     for (let i = 0; i < toEmit && emitted < maxParticles; i++) {
       const pos = sampleShape(rng, effect);
       const dir = computeDirection(rng, effect, pos);
       emitted++;
+
+      // Deterministic per-particle client rolls
+      const lifeRoll = clientRng.next();
+      const paletteRoll = clientRng.next();
+      const jx = (clientRng.next() * 2 - 1) * def.jitter;
+      const jy = (clientRng.next() * 2 - 1) * def.jitter;
+      const jz = (clientRng.next() * 2 - 1) * def.jitter;
+
+      const baseLife = def.lifetimeTicks[0] + lifeRoll * (def.lifetimeTicks[1] - def.lifetimeTicks[0]);
+      const vanillaLife = (def.dataKind === 'dust' || def.dataKind === 'dust_transition')
+        ? Math.max(4, baseLife * dustScale)
+        : Math.max(1, baseLife);
+      const lifeTicks = isParametric ? paramLifeTicks : vanillaLife;
+
       const age = nowTick - dt;
       if (age < 0 || age > lifeTicks) continue;
 
+      const ageProgress = Math.min(1, Math.max(0, age / lifeTicks));
       let [px, py, pz] = pos;
-      let [vx, vy, vz] = [dir[0] * speed, dir[1] * speed, dir[2] * speed];
-      const steps = Math.floor(age);
-      for (let s = 0; s < steps; s++) {
-        px += vx;
-        py += vy;
-        pz += vz;
-        vy -= gravPerTick;
-        if (drag > 0) {
-          const damp = Math.max(0, 1 - drag * 0.05);
-          vx *= damp;
-          vy *= damp;
-          vz *= damp;
+
+      if (isParametric) {
+        let [vx, vy, vz] = [dir[0] * speed, dir[1] * speed, dir[2] * speed];
+        const wholeSteps = Math.floor(age);
+        const frac = age - wholeSteps;
+        for (let s = 0; s < wholeSteps; s++) {
+          px += vx;
+          py += vy;
+          pz += vz;
+          vy -= gravPerTick;
+          if (drag > 0) {
+            const damp = Math.max(0, 1 - drag * 0.05);
+            vx *= damp;
+            vy *= damp;
+            vz *= damp;
+          }
+          if (orbitRadPerTick !== 0) {
+            const rx = px - center[0];
+            const rz = pz - center[2];
+            const cos = Math.cos(orbitRadPerTick);
+            const sin = Math.sin(orbitRadPerTick);
+            px = center[0] + rx * cos - rz * sin;
+            pz = center[2] + rx * sin + rz * cos;
+          }
         }
-        if (orbitRadPerTick !== 0) {
-          const rx = px - center[0];
-          const rz = pz - center[2];
-          const cos = Math.cos(orbitRadPerTick);
-          const sin = Math.sin(orbitRadPerTick);
-          px = center[0] + rx * cos - rz * sin;
-          pz = center[2] + rx * sin + rz * cos;
+        // Smooth sub-tick interpolation
+        px += vx * frac;
+        py += vy * frac;
+        pz += vz * frac;
+      } else {
+        // Authentic Java Edition client-side particle physics
+        let vx = dir[0] * speed;
+        let vy = dir[1] * speed;
+        let vz = dir[2] * speed;
+
+        if (def.velocityBehavior === 'portal_inward') {
+          // Vanilla PortalParticle curves from (pos + vel) back to pos
+          const f = 1 - ageProgress;
+          const curve = 1 - f * f;
+          px = pos[0] + vx * curve;
+          py = pos[1] + vy * curve + (1 - f) * (1 - f) * 0.4;
+          pz = pos[2] + vz * curve;
+        } else if (def.velocityBehavior === 'enchant_glyph') {
+          // Vanilla FlyTowardsPositionParticle arcs from (pos + vel) to pos
+          const inv = 1 - ageProgress;
+          const arc = inv * inv;
+          px = pos[0] + vx * inv;
+          py = pos[1] + vy * inv - arc * 1.2;
+          pz = pos[2] + vz * inv;
+        } else {
+          if (def.velocityBehavior === 'scaled_01' || def.velocityBehavior === 'crit') {
+            vx = vx * 0.1 + jx;
+            vy = vy * 0.1 + jy;
+            vz = vz * 0.1 + jz;
+          } else if (def.velocityBehavior === 'static_burst') {
+            vx = jx;
+            vy = jy;
+            vz = jz;
+          } else if (def.velocityBehavior === 'drip_fall') {
+            vx = 0;
+            vy = 0;
+            vz = 0;
+          } else {
+            vx += jx;
+            vy += jy;
+            vz += jz;
+          }
+
+          const wholeSteps = Math.floor(age);
+          const frac = age - wholeSteps;
+          for (let s = 0; s < wholeSteps; s++) {
+            px += vx;
+            py += py + vy < -100 ? 0 : vy;
+            pz += vz;
+            vy -= def.gravity;
+            vx *= def.friction;
+            vy *= def.friction;
+            vz *= def.friction;
+          }
+          px += vx * frac;
+          py += vy * frac;
+          pz += vz * frac;
         }
       }
-      const [r, g, b] = sampleColor(effect, age / lifeTicks);
-      out.push({ x: px, y: py, z: pz, r, g, b, size });
+
+      const [r, g, b, baseA] = sampleColor(effect, def, ageProgress, emitterProgress, paletteRoll);
+      const size = applySizeCurve(def.baseSize * dustScale, def.sizeCurve, ageProgress);
+      const a = applyAlphaCurve(baseA, def.alphaCurve, ageProgress);
+      const frames = def.flipbookFrames ?? 1;
+      const frame = frames > 1 ? Math.min(frames - 1, Math.floor(ageProgress * frames)) : 0;
+
+      out.push({
+        x: px,
+        y: py,
+        z: pz,
+        r,
+        g,
+        b,
+        a,
+        size,
+        sprite: def.sprite,
+        frame,
+        emissive: def.emissive,
+        ageProgress,
+      });
     }
   }
   return out;

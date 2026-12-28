@@ -23,6 +23,12 @@ export interface JavaParticleData {
   item?: string;
   roll?: number;
   delay?: number;
+  /** Spell/dragon_breath power multiplier (Minecraft 26.3). */
+  power?: number;
+  /** Target offset in blocks for trail / vibration particles. */
+  target?: Vec3;
+  /** Travel duration in ticks for trail / vibration particles. */
+  durationTicks?: number;
 }
 
 export interface JavaParticleEffect {
@@ -116,6 +122,16 @@ export function validateParticleEffects(
     }
     if (effect.data?.toColor && !HEX_COLOR.test(effect.data.toColor)) {
       issues.push({ severity: 'error', message: `${at}: toColor "${effect.data.toColor}" must be #RRGGBB or #AARRGGBB` });
+    }
+    if (effect.data?.power !== undefined && (!Number.isFinite(Number(effect.data.power)) || Number(effect.data.power) < 0)) {
+      issues.push({ severity: 'error', message: `${at}: power must be a non-negative number` });
+    }
+    if (effect.data?.colorGradient) {
+      for (const stop of effect.data.colorGradient) {
+        if (!HEX_COLOR.test(stop.color)) {
+          issues.push({ severity: 'error', message: `${at}: gradient color "${stop.color}" must be #RRGGBB or #AARRGGBB` });
+        }
+      }
     }
     const rateMode = effect.emitter?.rateMode ?? 'instant';
     if (!RATE_MODES.has(rateMode)) {

@@ -74,6 +74,8 @@ public final class DisplayInstance implements ModelInstance {
 
     private ItemStack[] items;
     private Map<String, AnimationData.TextNode> textNodes = Map.of();
+    private Map<String, AnimationData.Camera> cameras = Map.of();
+    private final Map<UUID, String> attachedCameras = new HashMap<>();
 
     public DisplayInstance(String name, String namespace, BakedModel model, Location origin, double viewDistance) {
         this(name, namespace, model, null, origin, viewDistance);
@@ -102,7 +104,20 @@ public final class DisplayInstance implements ModelInstance {
         orient(this.location, new Quaternionf(), this.orientation);
         this.anchor = DisplayPackets.nextEntityId(origin.getWorld());
         indexTextNodes(data);
+        indexCameras(data);
         createBones(model);
+    }
+
+    private void indexCameras(@Nullable AnimationData data) {
+        if (data == null || data.cameras().isEmpty()) {
+            this.cameras = Map.of();
+            return;
+        }
+        Map<String, AnimationData.Camera> map = new HashMap<>();
+        for (AnimationData.Camera cam : data.cameras()) {
+            map.put(cam.bone().toLowerCase(Locale.ROOT), cam);
+        }
+        this.cameras = Map.copyOf(map);
     }
 
     private void indexTextNodes(@Nullable AnimationData data) {
@@ -149,12 +164,14 @@ public final class DisplayInstance implements ModelInstance {
                 || this.ids[index] == 0) {
             return false;
         }
+        this.attachedCameras.put(viewer.getUniqueId(), cameraName.toLowerCase(Locale.ROOT));
         new DisplayPackets.Batch().setCamera(this.ids[index]).send(viewer);
         return true;
     }
 
     /** Resets a viewer's camera back to their own entity. */
     public void detachCamera(Player viewer) {
+        this.attachedCameras.remove(viewer.getUniqueId());
         new DisplayPackets.Batch().resetCamera(viewer).send(viewer);
     }
 
@@ -320,6 +337,7 @@ public final class DisplayInstance implements ModelInstance {
     public void swap(BakedModel model, @Nullable AnimationData data) {
         boolean sameBones = sameBones(this.shared.model(), model);
         indexTextNodes(data);
+        indexCameras(data);
         this.shared.swap(model);
         this.own.values().forEach(stream -> stream.swap(model));
         if (!sameBones || !this.textNodes.isEmpty()) {
@@ -327,6 +345,20 @@ public final class DisplayInstance implements ModelInstance {
             createBones(model);
             this.viewers.values().forEach(this::spawnFor);
             this.joined.clear();
+            this.attachedCameras.forEach((id, camName) -> {
+                Player viewer = this.viewers.get(id);
+                if (viewer != null) {
+                    attachCamera(camName, viewer);
+                }
+            });
+        } else {
+            for (var entry : this.viewers.entrySet()) {
+                var batch = new DisplayPackets.Batch();
+                add(batch, stream(entry.getValue()).snapshot());
+                if (!batch.isEmpty()) {
+                    batch.send(entry.getValue());
+                }
+            }
         }
     }
 
@@ -353,6 +385,24 @@ public final class DisplayInstance implements ModelInstance {
         float[] now = this.shared.current(0);
         int at = index * Pose.WORLD;
         return this.orientation.transform(new Vector3f(now[at], now[at + 1], now[at + 2]));
+    }
+
+    /**
+     * @param bone bone name, or null for the model's root orientation
+     * @return the world orientation of the bone (model orientation composed with the bone's animated rotation)
+     */
+    public Quaternionf locatorOrientation(@Nullable String bone) {
+        if (bone == null) {
+            return new Quaternionf(this.orientation);
+        }
+        int index = this.shared.model().bone(bone);
+        if (index < 0) {
+            return new Quaternionf(this.orientation);
+        }
+        float[] now = this.shared.current(0);
+        int at = index * Pose.WORLD;
+        return new Quaternionf(this.orientation)
+                .mul(new Quaternionf(now[at + 3], now[at + 4], now[at + 5], now[at + 6]));
     }
 
     /** One tick of the animations: moves them on, and sends the viewers what changed. */
@@ -453,12 +503,18 @@ public final class DisplayInstance implements ModelInstance {
             if (bone.kind() == BakedModel.BoneKind.CAMERA) {
                 // Camera entities are free-floating and teleported so ClientboundSetCameraPacket interpolates eye
                 // pos/rot
-                Vector3f forward = rotation.transform(new Vector3f(0F, 0F, 1F));
+                Location camLoc = this.location.clone().add(translation.x, translation.y, translation.z);
+                AnimationData.Camera camSpec = this.cameras.get(bone.name());
+                Vector3f targetOffset =
+                        camSpec != null && camSpec.lookAtBone() != null ? locator(camSpec.lookAtBone()) : null;
+                Vector3f forward = targetOffset != null
+                        ? new Vector3f(targetOffset).sub(translation)
+                        : rotation.transform(new Vector3f(0F, 0F, -1F));
                 float yaw = (float) Math.toDegrees(Math.atan2(-forward.x, forward.z));
                 float pitch = (float) Math.toDegrees(Math.atan2(-forward.y, Math.hypot(forward.x, forward.z)));
-                Location camLoc = this.location.clone().add(translation.x, translation.y, translation.z);
                 camLoc.setYaw(yaw);
                 camLoc.setPitch(pitch);
+                batch.positionDuration(this.ids[update.bone()], Math.max(0, update.ticks()));
                 batch.teleport(this.ids[update.bone()], camLoc);
                 continue;
             }

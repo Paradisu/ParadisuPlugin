@@ -170,6 +170,9 @@ public final class EffectPlayer {
         if (type == Integer.class && extra instanceof BakedParticleTimeline.ParticleExtra.IntVal iv) {
             return iv.value();
         }
+        if (type == Particle.Spell.class && extra instanceof BakedParticleTimeline.ParticleExtra.Spell sp) {
+            return new Particle.Spell(Color.fromARGB(sp.argb()), sp.power());
+        }
         return null;
     }
 

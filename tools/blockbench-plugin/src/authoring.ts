@@ -44,10 +44,11 @@ export function registerAuthoring(): () => void {
       }),
   );
 
-  // Decorated Group properties for Text Display and Camera nodes (persisted in `.bbmodel` `groups[]`)
+  // Decorated Group properties for Text Display, Camera, and Particle Emitter nodes (persisted in `.bbmodel` `groups[]`)
   properties.push(
     new Property(Group, 'string', 'paradisu_text_display', { default: '', exposed: false }),
     new Property(Group, 'string', 'paradisu_camera', { default: '', exposed: false }),
+    new Property(Group, 'string', 'paradisu_particle_emitter', { default: '', exposed: false }),
   );
 
   EffectAnimator.addChannel(TEXT_CHANNEL, { name: 'Paradisu text', mutable: false, max_data_points: 1 });

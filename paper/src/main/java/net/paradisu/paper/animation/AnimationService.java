@@ -880,7 +880,8 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
                     for (BakedParticleTimeline.Spawn spawn : bakedParticles.at(tick, looping)) {
                         var recipients = recipientsFor(instance, handle, run, spawn.audience());
                         Vector3f at = position(handle, instance.location, spawn.locator());
-                        EffectPlayer.playParticle(spawn, recipients, at.x, at.y, at.z, orientation);
+                        Quaternionf rot = handle.locatorOrientation(spawn.locator());
+                        EffectPlayer.playParticle(spawn, recipients, at.x, at.y, at.z, rot);
                     }
                 }
                 if (!clip.cameraCuts().isEmpty()) {

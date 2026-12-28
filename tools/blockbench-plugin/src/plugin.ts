@@ -8,15 +8,31 @@
  * - Full Sound authoring, resource pack sound browser & WebAudio preview
  * - Camera nodes with visible 3D spline paths, Look-Through-Camera & in-game camera preview
  */
-import { defaultParticleEffect, type CameraConfig, type JavaParticleEffect, type TextDisplayConfig } from '@paradisu/animation-format';
+import {
+  defaultParticleEffect,
+  type CameraConfig,
+  type JavaParticleEffect,
+  type ParticleEmitterNodeConfig,
+  type TextDisplayConfig,
+} from '@paradisu/animation-format';
 import { registerAuthoring } from './authoring.ts';
 import { CameraNodeRenderer, createCameraNode, readCameraConfig, writeCameraConfig } from './camera-nodes.ts';
 import { PreviewClient, type Paired, type Reply } from './client.ts';
+import {
+  createParticleEmitterNode,
+  EmitterNodeRenderer,
+  listEmitterKeyframes,
+  readEmitterConfig,
+  setEmitterOrigin,
+  triggerEmitterAtPlayhead,
+  writeEmitterConfig,
+} from './emitter-nodes.ts';
 import { FontRegistry } from './font-loader.ts';
 import { type TimelineNow } from './live.ts';
 import { marksAt, Overlay } from './overlay.ts';
 import { DEFAULT_SERVER_URL, parsePairingInput, upsertPreset, type ServerPreset } from './pairing.ts';
-import { importSnowstormDialog, openParticleEditorDialog, ParticleOverlay } from './particle-editor.ts';
+import { importSnowstormDialog, openParticleEditorDialog } from './particle-editor.ts';
+import { ParticleOverlay } from './particle-overlay.ts';
 import { preparePreview } from './preview.ts';
 import { SceneCoordinator, type TabInfo } from './scene.ts';
 import { PackServer } from './server.ts';
@@ -48,6 +64,7 @@ const fonts = new FontRegistry();
 const sounds = new SoundLibrary();
 const textRenderer = new TextNodeRenderer(fonts);
 const cameraRenderer = new CameraNodeRenderer();
+const emitterRenderer = new EmitterNodeRenderer();
 
 const scene = new SceneCoordinator(
   state => client.send('preview.state', state),
@@ -86,10 +103,13 @@ const view = {
   packDir: '',
   attachedCamera: '',
   tabs: [] as { uuid: string; slotId: string; name: string; active: boolean; previewing: boolean; live: boolean; synced: boolean; offset: [number, number, number, number] }[],
-  selectedNodeKind: '' as '' | 'text' | 'camera',
+  selectedNodeKind: '' as '' | 'text' | 'camera' | 'emitter',
   selectedNodeName: '',
   textCfg: null as TextDisplayConfig | null,
   camCfg: null as CameraConfig | null,
+  emitterCfg: null as ParticleEmitterNodeConfig | null,
+  emitterOrigin: [0, 0, 0] as [number, number, number],
+  emitterKeyframes: [] as { time: number; preset: string }[],
   lookThroughActive: false,
   availableFonts: ['minecraft:default'] as string[],
   boneNames: [] as string[],
@@ -166,18 +186,21 @@ function followTimeline(): void {
 }
 
 function drawViewport(): void {
+  const data = modelData();
   textRenderer.sync();
   cameraRenderer.sync(animations().selected);
+  emitterRenderer.sync(data.particles, selectedGroup()?.uuid);
   if (!Project || !Modes.animate) {
     overlay.clear();
     particleOverlay.clear();
+    Preview.selected?.render?.();
     return;
   }
   const effects = animations().selected?.animators?.effects;
   const keyframes = effects ? Object.values(effects).flatMap(ch => (Array.isArray(ch) ? ch : [])) : [];
-  const data = modelData();
   overlay.draw(marksAt(Timeline.time, keyframes, data.textDisplays), fonts);
   particleOverlay.draw(Timeline.time, keyframes, data.particles);
+  Preview.selected?.render?.();
 }
 
 function selectedGroup(): BlockbenchGroup | undefined {
@@ -208,19 +231,33 @@ function refreshView(): void {
   const sel = selectedGroup();
   const tCfg = readTextConfig(sel);
   const cCfg = readCameraConfig(sel);
+  const eCfg = readEmitterConfig(sel);
   view.selectedNodeName = sel?.name ?? '';
   if (tCfg) {
     view.selectedNodeKind = 'text';
     view.textCfg = { ...tCfg };
     view.camCfg = null;
+    view.emitterCfg = null;
+    view.emitterKeyframes = [];
   } else if (cCfg) {
     view.selectedNodeKind = 'camera';
     view.camCfg = { ...cCfg };
     view.textCfg = null;
+    view.emitterCfg = null;
+    view.emitterKeyframes = [];
+  } else if (eCfg && sel) {
+    view.selectedNodeKind = 'emitter';
+    view.emitterCfg = { ...eCfg };
+    view.emitterOrigin = [sel.origin?.[0] ?? 0, sel.origin?.[1] ?? 0, sel.origin?.[2] ?? 0];
+    view.emitterKeyframes = listEmitterKeyframes(sel);
+    view.textCfg = null;
+    view.camCfg = null;
   } else {
     view.selectedNodeKind = '';
     view.textCfg = null;
     view.camCfg = null;
+    view.emitterCfg = null;
+    view.emitterKeyframes = [];
   }
   view.lookThroughActive = Boolean(sel && cameraRenderer.activeLookThrough === sel.uuid);
   view.availableFonts = fonts.list();
@@ -544,9 +581,10 @@ const PANEL_TEMPLATE = `
   </div>
 
   <div v-if="tab==='inspector'">
-    <div style="display:flex; gap:4px; margin-bottom:8px;">
+    <div style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:8px;">
       <button @click="addTextNode">+ Text Display</button>
       <button @click="addCameraNode">+ Camera</button>
+      <button @click="addEmitterNode">+ Particle Emitter</button>
     </div>
     <div v-if="selectedNodeKind==='text' && textCfg">
       <h4 style="margin:4px 0;">Text Display: {{ selectedNodeName }}</h4>
@@ -594,12 +632,49 @@ const PANEL_TEMPLATE = `
         <button v-if="connected" @click="attachInGameCamera">Attach In-Game Camera</button>
       </div>
     </div>
-    <p v-else style="color:var(--color-subtle_text);">Select a Text Display or Camera group in the Outliner to edit its properties.</p>
+    <div v-else-if="selectedNodeKind==='emitter' && emitterCfg">
+      <h4 style="margin:4px 0;">Particle Emitter: {{ selectedNodeName }}</h4>
+      <label style="display:block; margin-bottom:4px;">Particle Preset
+        <select v-model="emitterCfg.preset" @change="saveEmitter" style="width:100%;">
+          <option value="">— Select preset —</option>
+          <option v-for="p in particles" :value="p.name">{{ p.name }} ({{ p.particle }})</option>
+        </select>
+      </label>
+      <div style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:6px;">
+        <button v-if="emitterCfg.preset" @click="editParticle(emitterCfg.preset)">Edit in Studio…</button>
+        <button @click="newParticleForEmitter">+ New Preset…</button>
+        <button @click="triggerEmitter" :disabled="!emitterCfg.preset" style="font-weight:bold;">+ Trigger at Playhead</button>
+      </div>
+      <div style="font-size:11px; margin-bottom:4px;">Base Origin (BB units)</div>
+      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:4px; margin-bottom:6px;">
+        <label>X <input type="number" step="1" v-model.number="emitterOrigin[0]" @change="saveEmitterOrigin" style="width:100%;"></label>
+        <label>Y <input type="number" step="1" v-model.number="emitterOrigin[1]" @change="saveEmitterOrigin" style="width:100%;"></label>
+        <label>Z <input type="number" step="1" v-model.number="emitterOrigin[2]" @change="saveEmitterOrigin" style="width:100%;"></label>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-bottom:6px;">
+        <label>Shape Color <input type="color" v-model="emitterCfg.shapeColor" @change="saveEmitter" style="width:100%;"></label>
+        <label>Audience <input type="text" v-model="emitterCfg.audience" @change="saveEmitter" placeholder="all" style="width:100%;"></label>
+      </div>
+      <div style="display:flex; gap:10px; margin-bottom:6px;">
+        <label><input type="checkbox" v-model="emitterCfg.showShape" @change="saveEmitter"> Show Shape</label>
+        <label><input type="checkbox" v-model="emitterCfg.previewLoop" @change="saveEmitter"> Idle Loop Preview</label>
+      </div>
+      <div v-if="emitterKeyframes.length" style="border-top:1px solid var(--color-border); padding-top:4px; margin-top:4px;">
+        <div style="font-size:11px; opacity:0.8; margin-bottom:2px;">Timeline Triggers</div>
+        <div v-for="(kf, idx) in emitterKeyframes" :key="idx" @click="jumpToTime(kf.time)"
+          style="display:flex; justify-content:space-between; padding:2px 4px; cursor:pointer; border-radius:3px; background:var(--color-back); margin-bottom:2px;">
+          <span>{{ kf.time.toFixed(2) }}s</span>
+          <small>{{ kf.preset }}</small>
+        </div>
+      </div>
+    </div>
+    <p v-else style="color:var(--color-subtle_text);">Select a Text Display, Camera, or Particle Emitter group in the Outliner to edit its properties.</p>
   </div>
 
   <div v-if="tab==='effects'">
     <div style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:8px;">
       <button @click="newParticle">+ Particle Preset</button>
+      <button @click="addEmitterNode">+ Particle Emitter</button>
       <button @click="importSnowstorm">Import Snowstorm…</button>
       <button @click="openSoundBrowser">Sound Browser…</button>
       <button @click="pickPack">Pack Folder…</button>
@@ -705,6 +780,72 @@ function createPanel(): Panel {
           refreshView();
           drawViewport();
           sendSoon();
+        },
+        addEmitterNode: () => {
+          const data = modelData();
+          let firstPreset = Object.keys(data.particles)[0];
+          if (!firstPreset) {
+            const starter = defaultParticleEffect('spark_burst');
+            editModelData(d => {
+              d.particles[starter.name] = starter;
+            });
+            firstPreset = starter.name;
+          }
+          createParticleEmitterNode(firstPreset);
+          view.tab = 'inspector';
+          refreshView();
+          drawViewport();
+          sendSoon();
+        },
+        saveEmitter: () => {
+          const sel = selectedGroup();
+          if (sel && view.emitterCfg) {
+            writeEmitterConfig(sel, view.emitterCfg);
+            drawViewport();
+            sendSoon();
+          }
+        },
+        saveEmitterOrigin: () => {
+          const sel = selectedGroup();
+          if (sel) {
+            setEmitterOrigin(sel, [
+              Number(view.emitterOrigin[0]) || 0,
+              Number(view.emitterOrigin[1]) || 0,
+              Number(view.emitterOrigin[2]) || 0,
+            ]);
+            drawViewport();
+            sendSoon();
+          }
+        },
+        triggerEmitter: () => {
+          const sel = selectedGroup();
+          if (!sel || !view.emitterCfg) return;
+          if (!triggerEmitterAtPlayhead(sel, view.emitterCfg)) {
+            return problem('Select an animation in Animate mode first');
+          }
+          say(`Added particle trigger for "${sel.name}" at ${Timeline.time.toFixed(2)}s`);
+          refreshView();
+          drawViewport();
+          sendSoon();
+        },
+        newParticleForEmitter: () => {
+          const sel = selectedGroup();
+          openParticleEditorDialog(defaultParticleEffect('spark_burst'), saved => {
+            editModelData(d => {
+              d.particles[saved.name] = saved;
+            });
+            if (sel && view.emitterCfg) {
+              view.emitterCfg.preset = saved.name;
+              writeEmitterConfig(sel, view.emitterCfg);
+              refreshView();
+              drawViewport();
+              sendSoon();
+            }
+          });
+        },
+        jumpToTime: (time: number) => {
+          Timeline.setTime(time);
+          drawViewport();
         },
         saveText: () => {
           const sel = selectedGroup();
@@ -884,11 +1025,21 @@ BBPlugin.register('paradisu', {
           createTextDisplayNode();
           refreshView();
           drawViewport();
+          sendSoon();
         }),
         makeAction('add_camera', 'Add Camera', 'videocam', () => {
           createCameraNode();
           refreshView();
           drawViewport();
+          sendSoon();
+        }),
+        makeAction('add_emitter', 'Add Particle Emitter', 'blur_on', () => {
+          const firstPreset = Object.keys(modelData().particles)[0] ?? '';
+          createParticleEmitterNode(firstPreset);
+          view.tab = 'inspector';
+          refreshView();
+          drawViewport();
+          sendSoon();
         }),
         makeAction('particle_editor', 'Particle Effect Editor…', 'auto_awesome', () => {
           openParticleEditorDialog(defaultParticleEffect('spark_burst'), saved => {
@@ -932,6 +1083,7 @@ BBPlugin.register('paradisu', {
     particleOverlay.clear();
     textRenderer.clear();
     cameraRenderer.clear();
+    emitterRenderer.clear();
     unregisterAuthoring?.();
     panel?.delete();
     panel = undefined;

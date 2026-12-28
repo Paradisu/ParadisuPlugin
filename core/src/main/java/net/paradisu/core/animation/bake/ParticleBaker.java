@@ -383,13 +383,22 @@ public final class ParticleBaker {
             case "dust_color_transition" ->
                 new BakedParticleTimeline.ParticleExtra.DustTransition(
                         rgb, parseRgb(str(data, "toColor", "#ffffff")), scale);
-            case "entity_effect", "tinted_leaves" ->
+            case "entity_effect", "tinted_leaves", "flash" ->
                 new BakedParticleTimeline.ParticleExtra.ColorArgb(parseArgb(str(data, "color", "#ffffffff")));
+            case "effect", "instant_effect" ->
+                new BakedParticleTimeline.ParticleExtra.Spell(
+                        parseArgb(str(data, "color", "#ffffffff")), (float) dbl(data, "power", 1.0));
             case "block", "block_marker", "falling_dust", "dust_pillar", "block_crumble" ->
                 new BakedParticleTimeline.ParticleExtra.Block(str(data, "block", "minecraft:stone"));
             case "item" -> new BakedParticleTimeline.ParticleExtra.Item(str(data, "item", "minecraft:stone"));
-            case "sculk_charge" -> new BakedParticleTimeline.ParticleExtra.FloatVal((float) dbl(data, "roll", 0));
+            case "sculk_charge", "dragon_breath" ->
+                new BakedParticleTimeline.ParticleExtra.FloatVal((float) dbl(data, "roll", dbl(data, "power", 0)));
             case "shriek" -> new BakedParticleTimeline.ParticleExtra.IntVal(intVal(data, "delay", 0));
+            case "trail" -> {
+                float[] target = vec3(data, "target", 0F, 1F, 0F);
+                yield new BakedParticleTimeline.ParticleExtra.Trail(
+                        target[0], target[1], target[2], rgb, intVal(data, "durationTicks", 20));
+            }
             default -> null;
         };
     }

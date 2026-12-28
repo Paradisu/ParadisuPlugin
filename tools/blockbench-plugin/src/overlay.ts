@@ -90,9 +90,13 @@ export class Overlay {
         this.root!.add(sprite);
       }
       const position = new THREE.Vector3();
-      const group = mark.bone && Group.all.find(g => g.name.toLowerCase() === mark.bone!.toLowerCase());
-      if (group) {
-        group.mesh.getWorldPosition(position);
+      const group = mark.bone ? Group.all.find(g => g.name.toLowerCase() === mark.bone!.toLowerCase()) : undefined;
+      const locator = !group && mark.bone && typeof Locator !== 'undefined'
+        ? Locator.all.find(l => l.name.toLowerCase() === mark.bone!.toLowerCase())
+        : undefined;
+      const targetMesh = group?.mesh ?? locator?.mesh;
+      if (targetMesh) {
+        targetMesh.getWorldPosition(position);
         this.root!.worldToLocal(position);
       }
       // The game's x and z point the other way from Blockbench's

@@ -150,6 +150,32 @@ export interface EffectOptions {
 export function extractEffects(model: BBModel, options: EffectOptions, issues: Issue[]) {
   const { textNodes, cameras } = extractGroupNodes(model, issues);
   const particles = validateParticleEffects(model.paradisu?.particles, issues);
+  const boneNames = new Set<string>();
+  const collectBones = (nodes: BBModel['outliner']) => {
+    for (const node of nodes ?? []) {
+      if (typeof node !== 'string') {
+        if (node.name) boneNames.add(node.name.toLowerCase());
+        collectBones(node.children);
+      }
+    }
+  };
+  for (const g of model.groups ?? []) if (g.name) boneNames.add(g.name.toLowerCase());
+  collectBones(model.outliner);
+  const rawLocatorNames = new Set(
+    (model.elements ?? [])
+      .filter(e => e.type === 'locator' && e.name)
+      .map(e => e.name!.toLowerCase()),
+  );
+  const checkLocator = (loc: string | undefined, at: string) => {
+    if (!loc) return;
+    const lower = loc.toLowerCase();
+    if (!boneNames.has(lower) && rawLocatorNames.has(lower)) {
+      issues.push({
+        severity: 'warning',
+        message: `${at}: "${loc}" is a Blockbench locator element (not a bone) and will spawn at the model origin in-game. Use a Paradisu Particle Emitter node instead.`,
+      });
+    }
+  };
   const data: AnimationData = {
     formatVersion: FORMAT_VERSION,
     animations: {},
@@ -227,6 +253,7 @@ export function extractEffects(model: BBModel, options: EffectOptions, issues: I
               issues.push({ severity: 'error', message: `${at}: unknown particle preset "${preset}"` });
               continue;
             }
+            checkLocator(point.locator, at);
             effects.push({
               tick: Math.round(keyframe.time * 20),
               type: 'particle',

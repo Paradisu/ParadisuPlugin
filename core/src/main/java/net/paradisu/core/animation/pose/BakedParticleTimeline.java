@@ -44,6 +44,10 @@ public final class BakedParticleTimeline {
         record FloatVal(float value) implements ParticleExtra {}
 
         record IntVal(int value) implements ParticleExtra {}
+
+        record Spell(int argb, float power) implements ParticleExtra {}
+
+        record Trail(float tx, float ty, float tz, int rgb, int durationTicks) implements ParticleExtra {}
     }
 
     /** One pre-baked particle spawn at a specific tick. */

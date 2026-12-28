@@ -68,4 +68,22 @@ class ParticleBakerTest {
         assertInstanceOf(
                 BakedParticleTimeline.ParticleExtra.Dust.class, run1.getFirst().extra());
     }
+
+    @Test
+    void bakesMinecraft263SpellFlashAndDragonBreathExtras() {
+        var spellPreset = JsonParser.parseString("""
+                {
+                  "name": "spell_pop",
+                  "particle": "minecraft:effect",
+                  "data": { "color": "#ff38bdf8", "power": 1.5 },
+                  "emitter": { "duration": 0, "rateMode": "instant", "count": 2, "shape": { "type": "point" } },
+                  "motion": { "mode": "velocity", "direction": "outward", "speed": 0.1 }
+                }
+                """).getAsJsonObject();
+        List<BakedParticleTimeline.Spawn> out = new ArrayList<>();
+        ParticleBaker.bakePreset(spellPreset, 0, "emitter", null, out);
+        assertEquals(2, out.size());
+        assertInstanceOf(
+                BakedParticleTimeline.ParticleExtra.Spell.class, out.getFirst().extra());
+    }
 }
