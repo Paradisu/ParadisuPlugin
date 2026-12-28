@@ -11,14 +11,14 @@ and edit. Also edits the model's triggers and texts. Needs desktop Blockbench
 3. Allow the access Blockbench asks for: the network (to hand your client the resource pack), and the folder you
    export to.
 
-Most of it is in the **Paradisu** panel, shown in Blockbench's *Animate* mode. *Tools* has the rest, with names
-starting `Paradisu:`.
+Most of it is in the top-level **Paradisu** menu and the tabbed **Paradisu** panel (available in both *Edit* and *Animate* modes).
 
-## Preview a model
+## Preview a model (or multiple tabs)
 
-1. Join the server and run `/paradisu animation pair`. Click the code to copy it.
-2. *Connect…*: enter the server's preview address and the code. The code works once, for 60 seconds.
-3. *Send model*. The model appears in front of you, after your client has loaded its pack.
+1. Join the server and run `/paradisu animation pair`. Click the code to copy the pairing link (`paradisu://pair?...`).
+2. *Pair…*: paste the pairing link (or 8-character code). The code works once, for 60 seconds.
+3. *Preview Active* (in the **Scene** tab): the model appears in front of you after your client loads its pack.
+4. Open additional models in other Blockbench tabs to preview up to 8 models simultaneously, position them independently, and tick **Sync Playhead** to scrub and play linked tabs together in game.
 
 With **Live** ticked (it is by default), the game then follows Blockbench:
 

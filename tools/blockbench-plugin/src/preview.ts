@@ -21,8 +21,10 @@ export async function preparePreview(
   source: string,
   sessionId: string,
   sha1: (bytes: Uint8Array) => string,
+  slotId?: string,
 ): Promise<Preview> {
-  const model = await exportModel(fileName, source, { namespace: `paradisu_preview_${sessionId}` });
+  const namespace = slotId ? `paradisu_preview_${sessionId}_${slotId}` : `paradisu_preview_${sessionId}`;
+  const model = await exportModel(fileName, source, { namespace });
   if (model.issues.some(issue => issue.severity === 'error')) return { issues: model.issues };
   const zip = buildPack(model.pack);
   return {

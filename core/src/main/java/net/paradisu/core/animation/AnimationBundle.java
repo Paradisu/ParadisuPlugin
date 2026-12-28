@@ -42,7 +42,7 @@ import java.util.zip.ZipInputStream;
  */
 public record AnimationBundle(Map<String, Model> models) {
     /** The only bundle format this version reads. */
-    public static final int FORMAT_VERSION = 3;
+    public static final int FORMAT_VERSION = 4;
 
     private static final Pattern NAME = Pattern.compile("[a-z0-9_.]+");
     /** Most bytes read from a bundle once unpacked. */

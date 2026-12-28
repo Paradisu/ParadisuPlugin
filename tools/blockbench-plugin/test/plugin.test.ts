@@ -42,7 +42,7 @@ test('the plugin follows the timeline, sends edits and reconnects', async () => 
       const message = JSON.parse(text);
       sent.push(message);
       if (message.id === undefined) return;
-      const reply = { v: 2, type: 'ok', id: message.id, session: 'token', sessionId: 'abc123', player: 'artist', clips: [] };
+      const reply = { v: 3, type: 'ok', id: message.id, session: 'token', sessionId: 'abc123', player: 'artist', clips: [] };
       queueMicrotask(() => this.onmessage!({ data: JSON.stringify(reply) }));
     }
     close() {}
@@ -57,6 +57,9 @@ test('the plugin follows the timeline, sends edits and reconnects', async () => 
     requireNativeModule: (name: string) => require(`node:${name}`),
     BBPlugin: { register: (_: string, options: unknown) => (plugin = options) },
     Action: class {
+      delete() {}
+    },
+    BarMenu: class {
       delete() {}
     },
     Panel: class {
@@ -110,19 +113,24 @@ test('the plugin follows the timeline, sends edits and reconnects', async () => 
     await import('../src/plugin.ts');
     plugin.onload();
     panel.connect();
-    dialog.onConfirm({ url: 'ws://test', code: 'ABCDEFGH' });
+    dialog.onConfirm({ pairing: 'ABCDEFGH', server: 'ws://test' });
     await until(() => panel.data.connected, 'the connection');
     assert.equal(sent[0].type, 'pair');
 
     emit('display_animation_frame');
     assert.equal(of('preview.state').length, 0, 'nothing before the model is sent');
-    panel.send();
+    panel.sendCurrent();
     await until(() => of('preview.state').length === 1, 'the state after the model');
     assert.equal(of('model.update').length, 1);
-    assert.deepEqual(
-      { ...of('preview.state')[0], seq: 0 },
-      { v: 2, type: 'preview.state', clip: first, time: 0, playing: false, speed: 1, loop: 'loop', seq: 0 },
-    );
+    const firstState = of('preview.state')[0];
+    assert.equal(firstState.v, 3);
+    assert.equal(firstState.type, 'preview.state');
+    assert.equal(firstState.clip, first);
+    assert.equal(firstState.time, 0);
+    assert.equal(firstState.playing, false);
+    assert.equal(firstState.speed, 1);
+    assert.equal(firstState.loop, 'loop');
+    assert.ok(typeof firstState.slot === 'string' && firstState.slot.length > 0);
 
     // Scrub
     await pause(60);
@@ -154,7 +162,7 @@ test('the plugin follows the timeline, sends edits and reconnects', async () => 
 
     // Live off hands the preview back, and then nothing follows
     await pause(60);
-    panel.toggle(false);
+    panel.toggleLive('p1', false);
     assert.equal(of('preview.state').at(-1).clip, undefined);
     const quiet = sent.length;
     Timeline.time = 1.2;
@@ -162,7 +170,7 @@ test('the plugin follows the timeline, sends edits and reconnects', async () => 
     emit('finished_edit', { aspects: { keyframes: [] } });
     await pause(400);
     assert.equal(sent.length, quiet);
-    panel.toggle(true);
+    panel.toggleLive('p1', true);
 
     // A lost connection is resumed, with the model
     Socket.last.onclose!({ code: 1006 });

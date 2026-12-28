@@ -14,7 +14,7 @@ export interface TimelineNow {
 }
 
 /** A `preview.state` message. Without a clip it hands the preview back to its triggers. */
-export type PreviewState = Partial<Omit<TimelineNow, 'length'>> & { seq: number };
+export type PreviewState = Partial<Omit<TimelineNow, 'length'>> & { seq: number; slot?: string };
 
 /** Milliseconds between messages. */
 const INTERVAL = 50;

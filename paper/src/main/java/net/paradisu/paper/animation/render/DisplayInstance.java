@@ -18,6 +18,8 @@
 package net.paradisu.paper.animation.render;
 
 import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.paradisu.core.animation.AnimationData;
 import net.paradisu.core.animation.pose.BakedModel;
 import net.paradisu.core.animation.pose.Playhead;
 import net.paradisu.core.animation.pose.Pose;
@@ -39,6 +41,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -66,19 +69,31 @@ public final class DisplayInstance implements ModelInstance {
     private boolean moved;
 
     private final int anchor;
-    /** The display of each bone, or 0 for bones without an item. */
+    /** The display/camera entity of each bone, or 0 for bones without one. */
     private int[] ids;
 
     private ItemStack[] items;
+    private Map<String, AnimationData.TextNode> textNodes = Map.of();
+
+    public DisplayInstance(String name, String namespace, BakedModel model, Location origin, double viewDistance) {
+        this(name, namespace, model, null, origin, viewDistance);
+    }
 
     /**
      * @param name the model's name
      * @param namespace the resource pack namespace holding its item models
      * @param model the baked model
+     * @param data optional animation data (for text display node styling)
      * @param origin where it is
      * @param viewDistance how far away it is drawn, in blocks
      */
-    public DisplayInstance(String name, String namespace, BakedModel model, Location origin, double viewDistance) {
+    public DisplayInstance(
+            String name,
+            String namespace,
+            BakedModel model,
+            @Nullable AnimationData data,
+            Location origin,
+            double viewDistance) {
         this.name = name;
         this.namespace = namespace;
         this.viewRange = (float) Math.max(1, viewDistance / 64);
@@ -86,7 +101,20 @@ public final class DisplayInstance implements ModelInstance {
         this.location = origin.clone();
         orient(this.location, new Quaternionf(), this.orientation);
         this.anchor = DisplayPackets.nextEntityId(origin.getWorld());
+        indexTextNodes(data);
         createBones(model);
+    }
+
+    private void indexTextNodes(@Nullable AnimationData data) {
+        if (data == null || data.textNodes().isEmpty()) {
+            this.textNodes = Map.of();
+            return;
+        }
+        Map<String, AnimationData.TextNode> map = new HashMap<>();
+        for (AnimationData.TextNode node : data.textNodes()) {
+            map.put(node.bone().toLowerCase(Locale.ROOT), node);
+        }
+        this.textNodes = Map.copyOf(map);
     }
 
     private void createBones(BakedModel model) {
@@ -94,14 +122,40 @@ public final class DisplayInstance implements ModelInstance {
         this.ids = new int[bones.size()];
         this.items = new ItemStack[bones.size()];
         for (int i = 0; i < bones.size(); i++) {
-            if (bones.get(i).shown()) {
-                this.ids[i] = DisplayPackets.nextEntityId(this.location.getWorld());
+            BakedModel.Bone bone = bones.get(i);
+            if (!bone.shown()) {
+                continue;
+            }
+            this.ids[i] = DisplayPackets.nextEntityId(this.location.getWorld());
+            if (bone.kind() == BakedModel.BoneKind.ITEM) {
                 ItemStack item = new ItemStack(Material.PAPER);
-                Key key = Key.key(this.namespace, this.name + "/" + bones.get(i).name());
+                Key key = Key.key(this.namespace, this.name + "/" + bone.name());
                 item.editMeta(meta -> meta.setItemModel(new NamespacedKey(key.namespace(), key.value())));
                 this.items[i] = item;
             }
         }
+    }
+
+    /** @return the model's current world orientation quaternion */
+    public Quaternionf orientation() {
+        return new Quaternionf(this.orientation);
+    }
+
+    /** Attaches a viewer's camera to the named camera bone, if present. */
+    public boolean attachCamera(String cameraName, Player viewer) {
+        int index = this.shared.model().bone(cameraName);
+        if (index < 0
+                || this.shared.model().bones().get(index).kind() != BakedModel.BoneKind.CAMERA
+                || this.ids[index] == 0) {
+            return false;
+        }
+        new DisplayPackets.Batch().setCamera(this.ids[index]).send(viewer);
+        return true;
+    }
+
+    /** Resets a viewer's camera back to their own entity. */
+    public void detachCamera(Player viewer) {
+        new DisplayPackets.Batch().resetCamera(viewer).send(viewer);
     }
 
     @Override
@@ -118,17 +172,82 @@ public final class DisplayInstance implements ModelInstance {
     private void spawnFor(Player viewer) {
         Location at = level(this.location);
         var batch = new DisplayPackets.Batch().spawn(this.anchor, at).positionDuration(this.anchor, MOVE_TICKS);
+        List<BakedModel.Bone> bones = this.shared.model().bones();
         for (int bone = 0; bone < this.ids.length; bone++) {
-            if (this.ids[bone] != 0) {
-                batch.spawn(this.ids[bone], at)
-                        .positionDuration(this.ids[bone], MOVE_TICKS)
-                        .viewRange(this.ids[bone], this.viewRange)
-                        .item(this.ids[bone], this.items[bone]);
+            if (this.ids[bone] == 0) {
+                continue;
+            }
+            BakedModel.Bone b = bones.get(bone);
+            switch (b.kind()) {
+                case ITEM ->
+                    batch.spawn(this.ids[bone], at)
+                            .positionDuration(this.ids[bone], MOVE_TICKS)
+                            .viewRange(this.ids[bone], this.viewRange)
+                            .item(this.ids[bone], this.items[bone]);
+                case TEXT -> {
+                    AnimationData.TextNode node = this.textNodes.get(b.name());
+                    batch.spawnText(this.ids[bone], at)
+                            .positionDuration(this.ids[bone], MOVE_TICKS)
+                            .viewRange(this.ids[bone], this.viewRange);
+                    if (node != null) {
+                        batch.textStyle(
+                                        this.ids[bone],
+                                        node.lineWidth(),
+                                        parseBackground(node.backgroundColor()),
+                                        (byte) Math.clamp(node.textOpacity(), 0, 255),
+                                        styleFlags(node),
+                                        billboardId(node.billboard()),
+                                        node.brightnessOverride())
+                                .textContent(
+                                        this.ids[bone],
+                                        MiniMessage.miniMessage().deserialize(node.text()));
+                    }
+                }
+                case CAMERA -> batch.spawn(this.ids[bone], at).positionDuration(this.ids[bone], MOVE_TICKS);
+                case NONE -> {}
             }
         }
         add(batch, stream(viewer).snapshot());
-        batch.passengers(this.anchor, shownIds());
+        batch.passengers(this.anchor, passengerIds());
         batch.send(viewer);
+    }
+
+    private static int parseBackground(String bg) {
+        if (bg == null || bg.equals("default")) {
+            return 0x40000000;
+        }
+        if (bg.equals("transparent")) {
+            return 0x00000000;
+        }
+        String clean = bg.startsWith("#") ? bg.substring(1) : bg;
+        try {
+            if (clean.length() == 6) {
+                return 0xFF000000 | Integer.parseInt(clean, 16);
+            }
+            return (int) Long.parseLong(clean, 16);
+        } catch (NumberFormatException e) {
+            return 0x40000000;
+        }
+    }
+
+    private static byte styleFlags(AnimationData.TextNode node) {
+        int flags = 0;
+        if (node.shadow()) flags |= 0x01;
+        if (node.seeThrough()) flags |= 0x02;
+        if ("default".equals(node.backgroundColor())) flags |= 0x04;
+        if ("left".equalsIgnoreCase(node.alignment())) flags |= 0x08;
+        else if ("right".equalsIgnoreCase(node.alignment())) flags |= 0x10;
+        return (byte) flags;
+    }
+
+    private static byte billboardId(String billboard) {
+        if (billboard == null) return 0;
+        return switch (billboard.toLowerCase(Locale.ROOT)) {
+            case "vertical" -> 1;
+            case "horizontal" -> 2;
+            case "center" -> 3;
+            default -> 0; // fixed
+        };
     }
 
     @Override
@@ -194,10 +313,16 @@ public final class DisplayInstance implements ModelInstance {
 
     @Override
     public void swap(BakedModel model) {
+        swap(model, null);
+    }
+
+    /** Continues with another baking of the model and updated text node styling. */
+    public void swap(BakedModel model, @Nullable AnimationData data) {
         boolean sameBones = sameBones(this.shared.model(), model);
+        indexTextNodes(data);
         this.shared.swap(model);
         this.own.values().forEach(stream -> stream.swap(model));
-        if (!sameBones) {
+        if (!sameBones || !this.textNodes.isEmpty()) {
             this.viewers.values().forEach(this::removeFrom);
             createBones(model);
             this.viewers.values().forEach(this::spawnFor);
@@ -211,7 +336,8 @@ public final class DisplayInstance implements ModelInstance {
         }
         for (int i = 0; i < a.bones().size(); i++) {
             if (!a.bones().get(i).name().equals(b.bones().get(i).name())
-                    || a.bones().get(i).shown() != b.bones().get(i).shown()) {
+                    || a.bones().get(i).shown() != b.bones().get(i).shown()
+                    || a.bones().get(i).kind() != b.bones().get(i).kind()) {
                 return false;
             }
         }
@@ -317,15 +443,45 @@ public final class DisplayInstance implements ModelInstance {
     }
 
     private void add(DisplayPackets.Batch batch, List<PoseStream.Update> updates) {
+        List<BakedModel.Bone> bones = this.shared.model().bones();
         for (var update : updates) {
             float[] pose = update.pose();
+            BakedModel.Bone bone = bones.get(update.bone());
+            Vector3f translation = this.orientation.transform(new Vector3f(pose[0], pose[1], pose[2]));
+            Quaternionf rotation =
+                    new Quaternionf(this.orientation).mul(new Quaternionf(pose[3], pose[4], pose[5], pose[6]));
+            if (bone.kind() == BakedModel.BoneKind.CAMERA) {
+                // Camera entities are free-floating and teleported so ClientboundSetCameraPacket interpolates eye
+                // pos/rot
+                Vector3f forward = rotation.transform(new Vector3f(0F, 0F, 1F));
+                float yaw = (float) Math.toDegrees(Math.atan2(-forward.x, forward.z));
+                float pitch = (float) Math.toDegrees(Math.atan2(-forward.y, Math.hypot(forward.x, forward.z)));
+                Location camLoc = this.location.clone().add(translation.x, translation.y, translation.z);
+                camLoc.setYaw(yaw);
+                camLoc.setPitch(pitch);
+                batch.teleport(this.ids[update.bone()], camLoc);
+                continue;
+            }
             batch.transform(
                     this.ids[update.bone()],
                     update.ticks(),
-                    this.orientation.transform(new Vector3f(pose[0], pose[1], pose[2])),
-                    new Quaternionf(this.orientation).mul(new Quaternionf(pose[3], pose[4], pose[5], pose[6])),
+                    translation,
+                    rotation,
                     new Vector3f(pose[7], pose[8], pose[9]));
         }
+    }
+
+    /** Passenger entity IDs (item + text displays; cameras are free-floating). */
+    private int[] passengerIds() {
+        List<BakedModel.Bone> bones = this.shared.model().bones();
+        int[] out = new int[this.ids.length];
+        int n = 0;
+        for (int i = 0; i < this.ids.length; i++) {
+            if (this.ids[i] != 0 && bones.get(i).kind() != BakedModel.BoneKind.CAMERA) {
+                out[n++] = this.ids[i];
+            }
+        }
+        return Arrays.copyOf(out, n);
     }
 
     private int[] shownIds() {

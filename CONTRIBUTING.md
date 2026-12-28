@@ -467,18 +467,20 @@ TrainCarts is optional: `ParadisuPaper` creates `TrainCartsIntegration` only whe
 
 ### Preview protocol
 
-`PreviewServer` (`paper/.../animation/preview/`) speaks to the [Blockbench plugin](tools/blockbench-plugin/README.md) (`src/client.ts`) over a WebSocket; `PreviewSessions` and `PreviewModel` in `core/.../animation/preview/` hold the codes, sessions and limits. Messages are JSON objects with `v` (protocol version, 2), `type` and, on requests, an `id` that the reply repeats.
+`PreviewServer` (`paper/.../animation/preview/`) speaks to the [Blockbench plugin](tools/blockbench-plugin/README.md) (`src/client.ts`) over a WebSocket; `PreviewSessions` and `PreviewModel` in `core/.../animation/preview/` hold the codes, sessions and limits. Messages are JSON objects with `v` (protocol version, 3), `type` and, on requests, an `id` that the reply repeats.
 
 | Request | Fields | `ok` reply |
 | --- | --- | --- |
-| `hello` | | |
+| `hello` | | `maxSlots` |
 | `pair` | `code` | `session` (secret token), `sessionId`, `player` |
 | `resume` | `session` | as `pair` |
-| `model.update` | `name`, `model` (the .bbmodel), `data` (animation JSON), `packHash`, `port`, `path` | `clips`, once the client has the pack |
-| `preview.move` | | |
+| `model.update` | `slot`, `name`, `model` (the .bbmodel), `data` (animation JSON), `packHash`, `port`, `path`, optional `offset` | `slot`, `clips`, `cameras`, once the client has the pack |
+| `preview.move` | optional `slot`, optional `offset` | |
+| `preview.remove` | `slot` (or `all: true`) | |
+| `preview.camera` | `slot`, `camera` (or empty to detach) | |
 | `preview.place` | `name`, `model` (a released model) | |
 
-`preview.state` says where Blockbench's timeline is and has no reply: `clip`, `time` (seconds), `playing`, `speed` (1 is normal), `loop` (`once`, `loop` or `hold`) and `seq`, which counts up so that a late message is dropped. Without a `clip` it hands the preview back to its triggers, which do not run while a state is in charge. It goes from the socket's thread straight to the animation thread, at most 40 a second per session, so keep it free of Bukkit calls. `LiveFollower` (`src/live.ts`) decides when the plugin sends one.
+`preview.state` (single slot) and `preview.sync` (`states` array for synchronized multi-tab playback) say where Blockbench's timeline is and have no reply: `slot`, `clip`, `time` (seconds), `playing`, `speed` (1 is normal), `loop` (`once`, `loop` or `hold`) and `seq`, which counts up per slot so that a late message is dropped. Without a `clip` it hands the preview back to its triggers, which do not run while a state is in charge. It goes from the socket's thread straight to the animation thread, at most 40 a second per session, so keep it free of Bukkit calls. `LiveFollower` (`src/live.ts`) and `SceneCoordinator` (`src/scene.ts`) decide when the plugin sends one.
 
 A `model.update` whose pack is unchanged keeps the model and its place in the animation (`ModelInstance.swap`), and only bakes the animations that changed.
 

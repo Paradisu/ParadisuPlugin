@@ -18,6 +18,7 @@
 package net.paradisu.paper.animation;
 
 import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent;
+import net.kyori.adventure.sound.SoundStop;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.paradisu.core.animation.AnimationData;
 import net.paradisu.core.animation.BundleLoader;
@@ -27,9 +28,11 @@ import net.paradisu.core.animation.TriggerGate;
 import net.paradisu.core.animation.TriggerSpec;
 import net.paradisu.core.animation.ViewTracker;
 import net.paradisu.core.animation.bake.ModelBaker;
+import net.paradisu.core.animation.pose.BakedParticleTimeline;
 import net.paradisu.core.animation.pose.Loop;
 import net.paradisu.core.animation.preview.PreviewModel;
 import net.paradisu.core.animation.preview.PreviewState;
+import net.paradisu.packets.DisplayPackets;
 import net.paradisu.paper.ParadisuPaper;
 import net.paradisu.paper.animation.api.AnimatedInstance;
 import net.paradisu.paper.animation.api.AnimationApi;
@@ -127,6 +130,8 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         private @Nullable UUID artist;
         /** Who caused each playback, for the audience {@code trigger}. */
         private final Map<Run, UUID> causes = new HashMap<>();
+        /** Sounds marked {@code stopOnEnd} started by each run. */
+        private final Map<Run, Set<SoundStop>> activeSounds = new HashMap<>();
         /** What the main thread was last asked to make of the entities. */
         private EntityLayer.@Nullable State entities;
         /** Shared animations started by hand, which survive a change of the model. */
@@ -372,6 +377,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
                                 model.name(),
                                 model.bbmodel(),
                                 model.data().bones(),
+                                model.data(),
                                 baked == null ? null : baked.model(),
                                 before == null
                                         ? Set.of()
@@ -393,7 +399,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
             AnimationData before = target.entry.data();
             target.fixed = entry;
             target.entry = entry;
-            target.handle.swap(entry.model());
+            target.handle.swap(entry.model(), entry.data());
             if (!before.triggers().equals(entry.data().triggers())) {
                 stopTriggers(target);
                 startTriggers(target);
@@ -509,6 +515,21 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
             this.factories.put(type, factory);
             this.instances.values().forEach(this::startSources);
         });
+    }
+
+    @Override
+    public void attachCamera(AnimatedInstance instance, String camera, Player viewer) {
+        execute(() -> {
+            Instance target = this.instances.get(instance.name());
+            if (target != null && target.handle != null) {
+                target.handle.attachCamera(camera, viewer);
+            }
+        });
+    }
+
+    @Override
+    public void detachCamera(Player viewer) {
+        execute(() -> new DisplayPackets.Batch().resetCamera(viewer).send(viewer));
     }
 
     /** Whether a placement's visibility may be set to this selector. */
@@ -824,32 +845,71 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
         instance.handle.play(clip, options.withFrames(frames(instance, run, options)), player);
     }
 
-    /** Plays the sounds and particles of an animation as it runs, and tells the caller's listener. */
+    /** Plays the sounds, pre-baked particles, and camera cuts of an animation as it runs. */
     private FrameListener frames(Instance instance, Run run, PlayOptions options) {
         DisplayInstance handle = instance.handle;
         return (from, to) -> {
             options.frames().advanced(from, to);
-            // Looked up each time: a preview's model changes while it plays
-            AnimationData.Clip clip = instance.entry == null
-                    ? null
-                    : instance.entry.data().clips().get(run.clip());
-            if (clip == null || clip.effects().isEmpty()) {
+            if (instance.entry == null) {
+                return;
+            }
+            AnimationData.Clip clip = instance.entry.data().clips().get(run.clip());
+            if (clip == null) {
                 return;
             }
             boolean looping = options.loop() == Loop.LOOP || (options.loop() == Loop.AS_AUTHORED && clip.looping());
+            BakedParticleTimeline bakedParticles = instance.entry.model().particles(run.clip());
+            Quaternionf orientation = handle.orientation();
             for (int tick = from + 1; tick <= to; tick++) {
-                for (EffectSpec effect : clip.effects().at(tick, looping)) {
-                    var recipients = instance.viewers.stream()
-                            .filter(viewer -> run.only() == null
-                                    ? !handle.hasOwn(viewer)
-                                    : viewer.getUniqueId().equals(run.only()))
-                            .filter(viewer -> allowed(instance, effect.audience(), viewer, run))
-                            .toList();
-                    Vector3f at = position(handle, instance.location, effect.locator());
-                    EffectPlayer.play(effect, recipients, at.x, at.y, at.z);
+                if (!clip.effects().isEmpty()) {
+                    for (EffectSpec effect : clip.effects().at(tick, looping)) {
+                        if (!"sound".equals(effect.type())) {
+                            continue;
+                        }
+                        var recipients = recipientsFor(instance, handle, run, effect.audience());
+                        Vector3f at = position(handle, instance.location, effect.locator());
+                        SoundStop stop = EffectPlayer.playSound(effect, recipients, at.x, at.y, at.z);
+                        if (stop != null) {
+                            instance.activeSounds
+                                    .computeIfAbsent(run, r -> new HashSet<>())
+                                    .add(stop);
+                        }
+                    }
+                }
+                if (!bakedParticles.isEmpty()) {
+                    for (BakedParticleTimeline.Spawn spawn : bakedParticles.at(tick, looping)) {
+                        var recipients = recipientsFor(instance, handle, run, spawn.audience());
+                        Vector3f at = position(handle, instance.location, spawn.locator());
+                        EffectPlayer.playParticle(spawn, recipients, at.x, at.y, at.z, orientation);
+                    }
+                }
+                if (!clip.cameraCuts().isEmpty()) {
+                    int inRun = looping && clip.lengthTicks() > 0 ? tick % clip.lengthTicks() : tick;
+                    for (AnimationData.CameraCut cut : clip.cameraCuts()) {
+                        if (cut.tick() != inRun) {
+                            continue;
+                        }
+                        var recipients = recipientsFor(instance, handle, run, cut.audience());
+                        for (Player viewer : recipients) {
+                            if (cut.camera().isEmpty()) {
+                                handle.detachCamera(viewer);
+                            } else {
+                                handle.attachCamera(cut.camera(), viewer);
+                            }
+                        }
+                    }
                 }
             }
         };
+    }
+
+    private List<Player> recipientsFor(Instance instance, DisplayInstance handle, Run run, @Nullable String audience) {
+        return instance.viewers.stream()
+                .filter(viewer -> run.only() == null
+                        ? !handle.hasOwn(viewer)
+                        : viewer.getUniqueId().equals(run.only()))
+                .filter(viewer -> allowed(instance, audience, viewer, run))
+                .toList();
     }
 
     private static Vector3f position(DisplayInstance handle, Location origin, @Nullable String locator) {
@@ -986,6 +1046,7 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
                 instance.entry.name(),
                 instance.entry.namespace(),
                 instance.entry.model(),
+                instance.entry.data(),
                 instance.location,
                 this.viewDistance);
         instance.handle.move(instance.location, instance.rotation);
@@ -1046,6 +1107,10 @@ public final class AnimationService implements AnimationApi, Listener, AutoClose
 
     private void despawn(Instance instance) {
         stopTriggers(instance);
+        instance.activeSounds
+                .values()
+                .forEach(stops -> stops.forEach(stop -> instance.viewers.forEach(v -> v.stopSound(stop))));
+        instance.activeSounds.clear();
         instance.control = null;
         instance.personal.clear();
         instance.causes.clear();

@@ -17,6 +17,8 @@
 
 package net.paradisu.core.animation;
 
+import org.jetbrains.annotations.Nullable;
+
 /**
  * A sound or particle at a moment of an animation.
  *
@@ -25,5 +27,32 @@ package net.paradisu.core.animation;
  * @param id the Minecraft id
  * @param locator the bone it happens at, or null for the model's position
  * @param audience who gets it of those watching, as a trigger's audience, or null for all of them
+ * @param sound optional sound playback parameters (when {@code type} is {@code sound})
+ * @param preset optional particle preset name (when {@code type} is {@code particle})
  */
-public record EffectSpec(int tick, String type, String id, String locator, String audience) {}
+public record EffectSpec(
+        int tick,
+        String type,
+        String id,
+        @Nullable String locator,
+        @Nullable String audience,
+        @Nullable SoundParams sound,
+        @Nullable String preset) {
+
+    /** Backwards-compatible convenience constructor for simple effects. */
+    public EffectSpec(int tick, String type, String id, @Nullable String locator, @Nullable String audience) {
+        this(tick, type, id, locator, audience, null, null);
+    }
+
+    /** Extra playback parameters for a sound keyframe. */
+    public record SoundParams(
+            float volume,
+            float pitch,
+            float pitchVariance,
+            String source,
+            boolean positional,
+            boolean stopOnEnd,
+            @Nullable Long seed) {
+        public static final SoundParams DEFAULT = new SoundParams(1F, 1F, 0F, "block", true, false, null);
+    }
+}

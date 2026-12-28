@@ -45,4 +45,10 @@ public interface AnimationApi {
 
     /** Adds a trigger type. */
     void registerTrigger(String type, TriggerSourceFactory factory);
+
+    /** Attaches a player's camera to a named camera bone of an instance. */
+    void attachCamera(AnimatedInstance instance, String camera, org.bukkit.entity.Player viewer);
+
+    /** Detaches a player's camera, returning their view to their own entity. */
+    void detachCamera(org.bukkit.entity.Player viewer);
 }

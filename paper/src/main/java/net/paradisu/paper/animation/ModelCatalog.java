@@ -77,7 +77,7 @@ public final class ModelCatalog {
             }
             try {
                 AnimationData data = AnimationData.parse(model.animationJson());
-                BakedModel baked = ModelBaker.bake(name, model.bbmodel(), data.bones());
+                BakedModel baked = ModelBaker.bake(name, model.bbmodel(), data.bones(), data, null, Set.of());
                 next.put(name, new Entry(model.packHash(), model.dataHash(), NAMESPACE, name, baked, data));
             } catch (IOException | RuntimeException | LinkageError e) {
                 onError.accept(new IOException("Could not read model " + name, e));

@@ -38,7 +38,7 @@ class PreviewStateTest {
     void readsATimeline() {
         var state =
                 parse("{\"clip\":\"open\",\"time\":1.35,\"playing\":true,\"speed\":0.5,\"loop\":\"hold\",\"seq\":7}");
-        assertEquals(new PreviewState("open", 1.35F, true, 0.5F, Loop.HOLD, 7), state);
+        assertEquals(new PreviewState("default", "open", 1.35F, true, 0.5F, Loop.HOLD, 7), state);
         assertNull(parse("{\"seq\":8}").clip(), "no clip hands the preview back");
     }
 

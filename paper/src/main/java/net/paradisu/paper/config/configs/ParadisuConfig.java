@@ -93,6 +93,11 @@ public final class ParadisuConfig {
 
             @Setting("port")
             private int port = 8765;
+
+            @Comment(
+                    "Public WebSocket URL handed to artists in /paradisu animation pair (e.g. wss://preview.paradisu.net). Empty uses ws://127.0.0.1:<port>.")
+            @Setting("public-url")
+            private String publicUrl = "";
         }
     }
 

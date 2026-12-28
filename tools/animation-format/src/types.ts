@@ -1,6 +1,43 @@
 /** Shapes of the parts of a `.bbmodel` file the exporter reads, and of its output. */
 
+import type { JavaParticleEffect } from './particles.ts';
+
 export type Vec3 = [number, number, number];
+
+export type TextAlignment = 'left' | 'center' | 'right';
+export type TextBillboard = 'fixed' | 'vertical' | 'horizontal' | 'center';
+export type SoundSource =
+  | 'master'
+  | 'music'
+  | 'record'
+  | 'weather'
+  | 'block'
+  | 'hostile'
+  | 'neutral'
+  | 'player'
+  | 'ambient'
+  | 'voice';
+
+export interface TextDisplayConfig {
+  text: string;
+  lineWidth?: number;
+  backgroundColor?: string;
+  textOpacity?: number;
+  alignment?: TextAlignment;
+  shadow?: boolean;
+  seeThrough?: boolean;
+  billboard?: TextBillboard;
+  brightness?: { block: number; sky: number };
+  audience?: string;
+}
+
+export interface CameraConfig {
+  fov?: number;
+  lookAtBone?: string;
+  showPath?: boolean;
+  showFrustum?: boolean;
+  pathColor?: string;
+}
 
 export interface BBFace {
   uv?: [number, number, number, number];
@@ -26,6 +63,8 @@ export interface BBGroup {
   uuid: string;
   name?: string;
   origin?: Vec3;
+  paradisu_text_display?: TextDisplayConfig | string;
+  paradisu_camera?: CameraConfig | string;
 }
 
 /** An outliner entry is an element uuid, or a bone with children. Blockbench 5 keeps bone data in `groups`. */
@@ -53,6 +92,18 @@ export interface BBDataPoint {
   paradisu_seconds?: number;
   paradisu_bone?: string;
   paradisu_height?: number;
+  /** Sound parameters */
+  paradisu_volume?: number;
+  paradisu_pitch?: number;
+  paradisu_pitch_variance?: number;
+  paradisu_sound_source?: string;
+  paradisu_positional?: boolean;
+  paradisu_stop_on_end?: boolean;
+  paradisu_seed?: string | number;
+  /** Particle preset reference */
+  paradisu_preset?: string;
+  /** Camera cutscene channel */
+  paradisu_camera_node?: string;
 }
 
 export interface BBKeyframe {
@@ -83,7 +134,11 @@ export interface BBModel {
   textures?: BBTexture[];
   animations?: BBAnimation[];
   /** Data written by the Paradisu Blockbench plugin. */
-  paradisu?: { triggers?: unknown[]; textDisplays?: unknown[] };
+  paradisu?: {
+    triggers?: unknown[];
+    textDisplays?: unknown[];
+    particles?: Record<string, JavaParticleEffect>;
+  };
 }
 
 export const FACE_NAMES = ['north', 'south', 'east', 'west', 'up', 'down'] as const;
@@ -101,6 +156,16 @@ export interface EffectKeyframe {
   locator?: string;
   /** Who hears or sees it, of those watching. Everyone when missing. */
   audience?: string;
+  /** Sound parameters (type === 'sound') */
+  volume?: number;
+  pitch?: number;
+  pitchVariance?: number;
+  source?: SoundSource;
+  positional?: boolean;
+  stopOnEnd?: boolean;
+  seed?: number;
+  /** Particle preset name (type === 'particle', references AnimationData.particles) */
+  preset?: string;
 }
 
 /** Text shown from tick `start` until tick `end` of an animation. */
@@ -113,11 +178,51 @@ export interface TextKeyframe {
   audience?: string;
 }
 
+/** Camera cut keyframe on the `paradisu_camera` channel. */
+export interface CameraCutKeyframe {
+  tick: number;
+  /** Camera bone name, or empty string to detach. */
+  camera: string;
+  audience?: string;
+}
+
+export interface TextNodeSpec {
+  bone: string;
+  text: string;
+  lineWidth: number;
+  backgroundColor: string;
+  textOpacity: number;
+  alignment: TextAlignment;
+  shadow: boolean;
+  seeThrough: boolean;
+  billboard: TextBillboard;
+  brightness?: { block: number; sky: number };
+  audience?: string;
+}
+
+export interface CameraSpec {
+  bone: string;
+  fov: number;
+  lookAtBone?: string;
+}
+
 export interface AnimationData {
   formatVersion: number;
-  animations: Record<string, { length: number; loop: string; effects: EffectKeyframe[]; texts: TextKeyframe[] }>;
+  animations: Record<
+    string,
+    {
+      length: number;
+      loop: string;
+      effects: EffectKeyframe[];
+      texts: TextKeyframe[];
+      cameraCuts: CameraCutKeyframe[];
+    }
+  >;
   triggers: unknown[];
   textDisplays: unknown[];
+  textNodes: TextNodeSpec[];
+  cameras: CameraSpec[];
+  particles: Record<string, JavaParticleEffect>;
   /** The bones which have an item, and how much each item is scaled up. */
   bones: Record<string, number>;
 }

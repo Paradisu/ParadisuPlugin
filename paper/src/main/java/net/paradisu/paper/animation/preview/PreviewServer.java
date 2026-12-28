@@ -54,6 +54,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Lets the Blockbench plugin show models to the artist who paired with it, over a WebSocket. Previews are only ever
@@ -64,11 +65,12 @@ import java.util.UUID;
 public class PreviewServer implements Listener, AutoCloseable {
     public static final String PERMISSION = "paradisu.animation.preview";
     public static final String PLACE_PERMISSION = "paradisu.animation.preview.place";
-    private static final int PROTOCOL = 2;
+    private static final int PROTOCOL = 3;
     private static final int STATES_PER_SECOND = 40;
     private static final int MAX_MESSAGE_BYTES = 8 * 1024 * 1024;
     private static final int MAX_CONNECTIONS = 32;
     private static final int MAX_SESSIONS = 8;
+    private static final int MAX_SLOTS = 8;
     private static final long PERMISSION_CHECK_TICKS = 100;
     private static final long PAIRING_TIMEOUT_TICKS = 30 * 20;
 
@@ -78,39 +80,44 @@ public class PreviewServer implements Listener, AutoCloseable {
     private static final class Connection {
         /** Null until paired. */
         private volatile @Nullable Preview preview;
-        /** The number of the newest state. Socket thread only. */
-        private long seq = -1;
+        /** The number of the newest state per slot. Socket thread only. */
+        private final Map<String, Long> seqBySlot = new HashMap<>();
     }
 
-    /** What one session is showing. */
+    /** One previewed model slot inside a session. */
+    private static final class PreviewSlot {
+        private final String slotId;
+        private boolean busy;
+        private ModelCatalog.@Nullable Entry entry;
+        private @Nullable PreviewModel model;
+        private ModelCatalog.@Nullable Entry shown;
+        private volatile @Nullable AnimatedInstance instance;
+        private @Nullable Location location;
+        private PreviewModel.@Nullable Offset offset;
+        private @Nullable String loadedPack;
+        private @Nullable String sentPack;
+        private @Nullable JsonObject waiting;
+
+        private PreviewSlot(String slotId) {
+            this.slotId = slotId;
+        }
+
+        private UUID packId(String sessionId) {
+            return UUID.nameUUIDFromBytes(("paradisu-preview:" + sessionId + ":" + this.slotId).getBytes());
+        }
+    }
+
+    /** What one session is showing (up to {@link #MAX_SLOTS} concurrent models). */
     private static final class Preview {
         private final PreviewSessions.Session session;
         private WebSocket socket;
-        private boolean busy;
         private final RateBudget states = new RateBudget(STATES_PER_SECOND, System::nanoTime);
-        /** The model last compiled, and what it was compiled from. */
-        private ModelCatalog.@Nullable Entry entry;
-
-        private @Nullable PreviewModel model;
-        /** The model the instance shows. */
-        private ModelCatalog.@Nullable Entry shown;
-
-        private volatile @Nullable AnimatedInstance instance;
-        private @Nullable Location location;
-        /** The pack the client has loaded, or is loading. */
-        private @Nullable String loadedPack;
-
-        private @Nullable String sentPack;
-        /** The request to answer once the pack is loaded. */
-        private @Nullable JsonObject waiting;
+        private final Map<String, PreviewSlot> slots = new ConcurrentHashMap<>();
+        private @Nullable Location sceneOrigin;
 
         private Preview(PreviewSessions.Session session, WebSocket socket) {
             this.session = session;
             this.socket = socket;
-        }
-
-        private UUID packId() {
-            return UUID.nameUUIDFromBytes(("paradisu-preview:" + this.session.id()).getBytes());
         }
     }
 
@@ -188,26 +195,36 @@ public class PreviewServer implements Listener, AutoCloseable {
 
     @EventHandler
     public void onPackStatus(PlayerResourcePackStatusEvent event) {
-        Preview preview = this.previews.values().stream()
-                .filter(p -> p.packId().equals(event.getID()))
-                .findFirst()
-                .orElse(null);
-        if (preview == null || preview.waiting == null) {
+        Preview matchedPreview = null;
+        PreviewSlot matchedSlot = null;
+        for (Preview preview : this.previews.values()) {
+            for (PreviewSlot slot : preview.slots.values()) {
+                if (slot.packId(preview.session.id()).equals(event.getID())) {
+                    matchedPreview = preview;
+                    matchedSlot = slot;
+                    break;
+                }
+            }
+            if (matchedSlot != null) {
+                break;
+            }
+        }
+        if (matchedPreview == null || matchedSlot == null || matchedSlot.waiting == null) {
             return;
         }
         switch (event.getStatus()) {
             case ACCEPTED, DOWNLOADED -> {}
             case SUCCESSFULLY_LOADED -> {
-                preview.loadedPack = preview.sentPack;
-                packStatus(preview, "loaded");
-                show(preview, event.getPlayer());
+                matchedSlot.loadedPack = matchedSlot.sentPack;
+                packStatus(matchedPreview, matchedSlot.slotId, "loaded");
+                show(matchedPreview, matchedSlot, event.getPlayer());
             }
             default -> {
-                JsonObject request = preview.waiting;
-                preview.waiting = null;
-                preview.busy = false;
-                preview.sentPack = null;
-                error(preview.socket, request, "The client did not load the pack: " + event.getStatus());
+                JsonObject request = matchedSlot.waiting;
+                matchedSlot.waiting = null;
+                matchedSlot.busy = false;
+                matchedSlot.sentPack = null;
+                error(matchedPreview.socket, request, "The client did not load the pack: " + event.getStatus());
             }
         }
     }
@@ -232,21 +249,29 @@ public class PreviewServer implements Listener, AutoCloseable {
                 });
     }
 
-    /** Takes the model and pack away from the player. The session stays. */
+    /** Takes all models and packs away from the player. The session stays. */
     private void end(Preview preview) {
-        if (preview.instance != null) {
-            preview.instance.remove();
-            preview.instance = null;
-        }
-        preview.shown = null;
         Player player = Bukkit.getPlayer(preview.session.player());
-        if (player != null && preview.sentPack != null) {
-            player.removeResourcePack(preview.packId());
+        for (PreviewSlot slot : List.copyOf(preview.slots.values())) {
+            endSlot(preview, slot, player);
         }
-        preview.sentPack = null;
-        preview.loadedPack = null;
-        preview.waiting = null;
-        preview.busy = false;
+        preview.slots.clear();
+        preview.sceneOrigin = null;
+    }
+
+    private void endSlot(Preview preview, PreviewSlot slot, @Nullable Player player) {
+        if (slot.instance != null) {
+            slot.instance.remove();
+            slot.instance = null;
+        }
+        slot.shown = null;
+        if (player != null && slot.sentPack != null) {
+            player.removeResourcePack(slot.packId(preview.session.id()));
+        }
+        slot.sentPack = null;
+        slot.loadedPack = null;
+        slot.waiting = null;
+        slot.busy = false;
     }
 
     private void handle(WebSocket socket, JsonObject message) {
@@ -256,7 +281,11 @@ public class PreviewServer implements Listener, AutoCloseable {
             return;
         }
         switch (type) {
-            case "hello" -> ok(socket, message, new JsonObject());
+            case "hello" -> {
+                JsonObject reply = new JsonObject();
+                reply.addProperty("maxSlots", MAX_SLOTS);
+                ok(socket, message, reply);
+            }
             case "pair" -> pair(socket, message);
             case "resume" ->
                 this.sessions
@@ -330,26 +359,98 @@ public class PreviewServer implements Listener, AutoCloseable {
         }
         switch (type) {
             case "model.update" -> update(preview, message, player);
-            case "preview.move" -> {
-                if (preview.instance == null || preview.busy) {
-                    error(socket, message, "There is no preview to move");
-                    return;
-                }
-                preview.location = inFrontOf(player);
-                preview.instance.remove();
-                preview.instance = this.animations.preview(preview.shown, preview.location, player);
-                ok(socket, message, new JsonObject());
-            }
+            case "preview.move" -> move(preview, message, player);
+            case "preview.remove" -> remove(preview, message, player);
+            case "preview.camera" -> camera(preview, message, player);
             case "preview.place" -> place(preview, message, player);
             default -> error(socket, message, "Unknown message " + type);
         }
     }
 
-    private void update(Preview preview, JsonObject message, Player player) {
-        if (preview.busy) {
-            error(preview.socket, message, "Still working on the last preview");
+    private void move(Preview preview, JsonObject message, Player player) {
+        String slotId = message.has("slot") && message.get("slot").isJsonPrimitive()
+                ? message.get("slot").getAsString()
+                : null;
+        PreviewModel.Offset offset;
+        try {
+            offset = PreviewModel.parseOffset(message);
+        } catch (IllegalArgumentException e) {
+            error(preview.socket, message, e.getMessage());
             return;
         }
+        if (slotId == null) {
+            // Move shared scene origin and reposition all active slots
+            preview.sceneOrigin = inFrontOf(player);
+            for (PreviewSlot slot : preview.slots.values()) {
+                if (slot.instance == null || slot.busy || slot.shown == null) {
+                    continue;
+                }
+                slot.location = applyOffset(preview.sceneOrigin, slot.offset);
+                slot.instance.remove();
+                slot.instance = this.animations.preview(slot.shown, slot.location, player);
+            }
+            ok(preview.socket, message, new JsonObject());
+            return;
+        }
+        PreviewSlot slot = preview.slots.get(slotId);
+        if (slot == null || slot.instance == null || slot.busy || slot.shown == null) {
+            error(preview.socket, message, "There is no preview to move");
+            return;
+        }
+        if (offset != null) {
+            slot.offset = offset;
+            if (preview.sceneOrigin == null || !preview.sceneOrigin.getWorld().equals(player.getWorld())) {
+                preview.sceneOrigin = inFrontOf(player);
+            }
+            slot.location = applyOffset(preview.sceneOrigin, offset);
+        } else {
+            slot.offset = null;
+            slot.location = inFrontOf(player);
+        }
+        slot.instance.remove();
+        slot.instance = this.animations.preview(slot.shown, slot.location, player);
+        ok(preview.socket, message, new JsonObject());
+    }
+
+    private void remove(Preview preview, JsonObject message, Player player) {
+        boolean all = message.has("all") && message.get("all").getAsBoolean();
+        if (all) {
+            end(preview);
+            ok(preview.socket, message, new JsonObject());
+            return;
+        }
+        String slotId = message.has("slot") && message.get("slot").isJsonPrimitive()
+                ? message.get("slot").getAsString()
+                : "default";
+        PreviewSlot slot = preview.slots.remove(slotId);
+        if (slot != null) {
+            endSlot(preview, slot, player);
+        }
+        ok(preview.socket, message, new JsonObject());
+    }
+
+    private void camera(Preview preview, JsonObject message, Player player) {
+        String camera = message.has("camera") && message.get("camera").isJsonPrimitive()
+                ? message.get("camera").getAsString().trim()
+                : "";
+        if (camera.isEmpty()) {
+            this.animations.detachCamera(player);
+            ok(preview.socket, message, new JsonObject());
+            return;
+        }
+        String slotId = message.has("slot") && message.get("slot").isJsonPrimitive()
+                ? message.get("slot").getAsString()
+                : "default";
+        PreviewSlot slot = preview.slots.get(slotId);
+        if (slot == null || slot.instance == null) {
+            error(preview.socket, message, "There is no preview in slot " + slotId);
+            return;
+        }
+        this.animations.attachCamera(slot.instance, camera, player);
+        ok(preview.socket, message, new JsonObject());
+    }
+
+    private void update(Preview preview, JsonObject message, Player player) {
         PreviewModel model;
         try {
             model = PreviewModel.parse(message);
@@ -357,18 +458,30 @@ public class PreviewServer implements Listener, AutoCloseable {
             error(preview.socket, message, e.getMessage());
             return;
         }
-        preview.busy = true;
+        if (!preview.slots.containsKey(model.slot()) && preview.slots.size() >= MAX_SLOTS) {
+            error(preview.socket, message, "At most " + MAX_SLOTS + " models may be previewed at once");
+            return;
+        }
+        PreviewSlot slot = preview.slots.computeIfAbsent(model.slot(), PreviewSlot::new);
+        if (slot.busy) {
+            error(preview.socket, message, "Still working on the last preview");
+            return;
+        }
+        slot.busy = true;
+        slot.offset = model.offset();
         WebSocket socket = preview.socket;
+        String namespace = "paradisu_preview_" + preview.session.id() + "_" + slot.slotId;
         this.animations
-                .compilePreview(model, "paradisu_preview_" + preview.session.id(), preview.model, preview.entry)
+                .compilePreview(model, namespace, slot.model, slot.entry)
                 .whenComplete((entry, failure) -> onMainThread(() -> {
-                    // The preview may have ended or moved to another connection meanwhile
-                    if (this.previews.get(preview.session.id()) != preview || preview.socket != socket) {
+                    if (this.previews.get(preview.session.id()) != preview
+                            || preview.socket != socket
+                            || preview.slots.get(slot.slotId) != slot) {
                         return;
                     }
                     Player online = Bukkit.getPlayer(preview.session.player());
                     if (failure != null || online == null) {
-                        preview.busy = false;
+                        slot.busy = false;
                         Throwable cause = failure == null ? null : failure.getCause();
                         error(socket, message, cause == null ? "You left the server" : cause.getMessage());
                         if (failure != null) {
@@ -376,18 +489,17 @@ public class PreviewServer implements Listener, AutoCloseable {
                         }
                         return;
                     }
-                    preview.entry = entry;
-                    preview.model = model;
-                    preview.waiting = message;
-                    if (model.packHash().equals(preview.loadedPack)) {
-                        show(preview, online);
+                    slot.entry = entry;
+                    slot.model = model;
+                    slot.waiting = message;
+                    if (model.packHash().equals(slot.loadedPack)) {
+                        show(preview, slot, online);
                         return;
                     }
-                    preview.sentPack = model.packHash();
-                    packStatus(preview, "loading");
-                    // The address is always this computer's loopback: a preview cannot send a client anywhere else
+                    slot.sentPack = model.packHash();
+                    packStatus(preview, slot.slotId, "loading");
                     online.addResourcePack(
-                            preview.packId(),
+                            slot.packId(preview.session.id()),
                             "http://127.0.0.1:" + model.port() + "/" + model.path() + "/" + model.packHash() + ".zip",
                             HexFormat.of().parseHex(model.packHash()),
                             (String) null,
@@ -395,33 +507,48 @@ public class PreviewServer implements Listener, AutoCloseable {
                 }));
     }
 
-    private void show(Preview preview, Player player) {
-        boolean sameWorld =
-                preview.location != null && preview.location.getWorld().equals(player.getWorld());
-        if (preview.instance != null
-                && sameWorld
-                && preview.shown.packHash().equals(preview.entry.packHash())
-                && preview.shown.name().equals(preview.entry.name())) {
-            // Only the animation data changed: the model stays, at the same time in its animation
-            this.animations.swap(preview.instance, preview.entry);
-        } else {
-            if (preview.instance != null) {
-                preview.instance.remove();
-            }
-            if (!sameWorld) {
-                preview.location = inFrontOf(player);
-            }
-            preview.instance = this.animations.preview(preview.entry, preview.location, player);
+    private void show(Preview preview, PreviewSlot slot, Player player) {
+        if (preview.sceneOrigin == null || !preview.sceneOrigin.getWorld().equals(player.getWorld())) {
+            preview.sceneOrigin = inFrontOf(player);
         }
-        preview.shown = preview.entry;
-        JsonObject request = preview.waiting;
-        preview.waiting = null;
-        preview.busy = false;
+        boolean sameWorld = slot.location != null && slot.location.getWorld().equals(player.getWorld());
+        if (slot.instance != null
+                && sameWorld
+                && slot.shown != null
+                && slot.shown.packHash().equals(slot.entry.packHash())
+                && slot.shown.name().equals(slot.entry.name())) {
+            this.animations.swap(slot.instance, slot.entry);
+        } else {
+            if (slot.instance != null) {
+                slot.instance.remove();
+            }
+            if (!sameWorld || slot.offset != null) {
+                slot.location = slot.offset != null ? applyOffset(preview.sceneOrigin, slot.offset) : inFrontOf(player);
+            }
+            slot.instance = this.animations.preview(slot.entry, slot.location, player);
+        }
+        slot.shown = slot.entry;
+        JsonObject request = slot.waiting;
+        slot.waiting = null;
+        slot.busy = false;
         JsonObject reply = new JsonObject();
+        reply.addProperty("slot", slot.slotId);
         JsonArray clips = new JsonArray();
-        preview.entry.model().clips().keySet().stream().sorted().forEach(clips::add);
+        slot.entry.model().clips().keySet().stream().sorted().forEach(clips::add);
         reply.add("clips", clips);
+        JsonArray cameras = new JsonArray();
+        slot.entry.data().cameras().forEach(c -> cameras.add(c.bone()));
+        reply.add("cameras", cameras);
         ok(preview.socket, request, reply);
+    }
+
+    private static Location applyOffset(Location origin, PreviewModel.@Nullable Offset offset) {
+        Location at = origin.clone();
+        if (offset != null) {
+            at.add(offset.x(), offset.y(), offset.z());
+            at.setYaw(at.getYaw() + offset.yaw());
+        }
+        return at;
     }
 
     /** Saves a placement of the live model of the same name where the artist stands. */
@@ -460,10 +587,11 @@ public class PreviewServer implements Listener, AutoCloseable {
         return at;
     }
 
-    private void packStatus(Preview preview, String status) {
+    private void packStatus(Preview preview, String slotId, String status) {
         JsonObject message = new JsonObject();
         message.addProperty("v", PROTOCOL);
         message.addProperty("type", "pack.status");
+        message.addProperty("slot", slotId);
         message.addProperty("status", status);
         send(preview.socket, message);
     }
@@ -493,8 +621,8 @@ public class PreviewServer implements Listener, AutoCloseable {
         }
     }
 
-    /** A {@code preview.state} message, on the socket's thread. There is no reply unless it is wrong. */
-    private void state(WebSocket socket, JsonObject message) {
+    /** A {@code preview.state} or {@code preview.sync} message, on the socket's thread. */
+    private void state(WebSocket socket, JsonObject message, boolean batch) {
         Connection connection = connection(socket);
         Preview preview = connection.preview;
         if (preview == null) {
@@ -505,17 +633,21 @@ public class PreviewServer implements Listener, AutoCloseable {
                 || this.sessions.resume(preview.session.token()).isEmpty()) {
             return;
         }
-        PreviewState state;
+        List<PreviewState> parsed;
         try {
-            state = PreviewState.parse(message);
+            parsed = batch ? PreviewState.parseBatch(message) : List.of(PreviewState.parse(message));
         } catch (IllegalArgumentException e) {
             error(socket, message, e.getMessage());
             return;
         }
-        AnimatedInstance instance = preview.instance;
-        if (state.seq() > connection.seq && instance != null) {
-            connection.seq = state.seq();
-            this.animations.control(instance, state);
+        for (PreviewState state : parsed) {
+            PreviewSlot slot = preview.slots.get(state.slot());
+            AnimatedInstance instance = slot == null ? null : slot.instance;
+            long prevSeq = connection.seqBySlot.getOrDefault(state.slot(), -1L);
+            if (state.seq() > prevSeq && instance != null) {
+                connection.seqBySlot.put(state.slot(), state.seq());
+                this.animations.control(instance, state);
+            }
         }
     }
 
@@ -569,8 +701,12 @@ public class PreviewServer implements Listener, AutoCloseable {
                 error(socket, null, "Not a JSON message");
                 return;
             }
-            if (isState(message)) {
-                state(socket, message);
+            if (isState(message, "preview.state")) {
+                state(socket, message, false);
+                return;
+            }
+            if (isState(message, "preview.sync")) {
+                state(socket, message, true);
                 return;
             }
             onMainThread(() -> {
@@ -584,9 +720,9 @@ public class PreviewServer implements Listener, AutoCloseable {
         }
 
         /** States of another protocol version are answered like any other message. */
-        private boolean isState(JsonObject message) {
+        private boolean isState(JsonObject message, String expectedType) {
             return message.get("type") instanceof JsonPrimitive type
-                    && type.getAsString().equals("preview.state")
+                    && type.getAsString().equals(expectedType)
                     && message.get("v") instanceof JsonPrimitive version
                     && version.getAsString().equals(Integer.toString(PROTOCOL));
         }

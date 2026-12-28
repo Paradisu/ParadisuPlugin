@@ -1,5 +1,5 @@
 /** Speaks the preview protocol of the Paper server's `PreviewServer`. */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 
 export interface Reply {
   v: number;

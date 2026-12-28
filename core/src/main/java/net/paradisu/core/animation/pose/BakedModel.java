@@ -27,14 +27,37 @@ import java.util.Map;
  * @param parents the index of each bone's parent, or -1
  * @param rest the world bones when nothing plays
  * @param clips the animations by name
+ * @param particles pre-baked particle timelines by animation name
  */
-public record BakedModel(List<Bone> bones, int[] parents, float[] rest, Map<String, BakedClip> clips) {
+public record BakedModel(
+        List<Bone> bones,
+        int[] parents,
+        float[] rest,
+        Map<String, BakedClip> clips,
+        Map<String, BakedParticleTimeline> particles) {
+    /** What kind of display/anchor a bone represents. */
+    public enum BoneKind {
+        NONE,
+        ITEM,
+        TEXT,
+        CAMERA
+    }
+
     /**
      * @param name in lower case
-     * @param shown whether it has an item of its own
-     * @param itemScale how much its item is scaled up
+     * @param shown whether it has a display/anchor of its own
+     * @param itemScale how much its item is scaled up (1 for text/camera bones)
+     * @param kind what kind of node this bone is
      */
-    public record Bone(String name, boolean shown, float itemScale) {}
+    public record Bone(String name, boolean shown, float itemScale, BoneKind kind) {
+        public Bone(String name, boolean shown, float itemScale) {
+            this(name, shown, itemScale, shown ? BoneKind.ITEM : BoneKind.NONE);
+        }
+    }
+
+    public BakedModel(List<Bone> bones, int[] parents, float[] rest, Map<String, BakedClip> clips) {
+        this(bones, parents, rest, clips, Map.of());
+    }
 
     /** @return the index of the bone, or -1 */
     public int bone(String name) {
@@ -44,5 +67,10 @@ public record BakedModel(List<Bone> bones, int[] parents, float[] rest, Map<Stri
             }
         }
         return -1;
+    }
+
+    /** @return the baked particle timeline for a clip, or {@link BakedParticleTimeline#EMPTY} */
+    public BakedParticleTimeline particles(String clip) {
+        return this.particles.getOrDefault(clip, BakedParticleTimeline.EMPTY);
     }
 }

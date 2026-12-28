@@ -87,18 +87,47 @@ public final class BakedClip {
             float[] local,
             boolean[] global,
             boolean[] jumps) {
+        return of(name, lengthTicks, loop, override, parents, covers, local, global, jumps, java.util.Map.of());
+    }
+
+    public static BakedClip of(
+            String name,
+            int lengthTicks,
+            Loop loop,
+            boolean override,
+            int[] parents,
+            boolean[] covers,
+            float[] local,
+            boolean[] global,
+            boolean[] jumps,
+            java.util.Map<Integer, Integer> lookAtIndices) {
         int bones = parents.length;
         int frames = lengthTicks + 1;
         float[] world = new float[frames * bones * Pose.WORLD];
+        org.joml.Quaternionf q = new org.joml.Quaternionf();
         for (int frame = 0; frame < frames; frame++) {
-            Pose.compose(
-                    parents,
-                    local,
-                    frame * bones * Pose.LOCAL,
-                    global,
-                    frame * bones,
-                    world,
-                    frame * bones * Pose.WORLD);
+            int frameWorld = frame * bones * Pose.WORLD;
+            Pose.compose(parents, local, frame * bones * Pose.LOCAL, global, frame * bones, world, frameWorld);
+            if (!lookAtIndices.isEmpty()) {
+                for (var entry : lookAtIndices.entrySet()) {
+                    int cam = frameWorld + entry.getKey() * Pose.WORLD;
+                    int tgt = frameWorld + entry.getValue() * Pose.WORLD;
+                    float dx = world[tgt] - world[cam];
+                    float dy = world[tgt + 1] - world[cam + 1];
+                    float dz = world[tgt + 2] - world[cam + 2];
+                    float horiz = (float) Math.hypot(dx, dz);
+                    if (horiz < 1e-5F && Math.abs(dy) < 1e-5F) {
+                        continue;
+                    }
+                    float yawRad = (float) Math.atan2(-dx, dz);
+                    float pitchRad = (float) Math.atan2(-dy, horiz);
+                    q.identity().rotateY(-yawRad).rotateX(pitchRad);
+                    world[cam + 3] = q.x;
+                    world[cam + 4] = q.y;
+                    world[cam + 5] = q.z;
+                    world[cam + 6] = q.w;
+                }
+            }
         }
         int[][] keys = new int[bones][];
         for (int bone = 0; bone < bones; bone++) {

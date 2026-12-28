@@ -17,15 +17,20 @@
 
 package net.paradisu.core.animation.preview;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.paradisu.core.animation.pose.Loop;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
  * Where Blockbench's timeline is: a {@code preview.state} message.
  *
+ * @param slot the preview slot id, defaulting to {@code default}
  * @param clip the selected animation, or null to hand the preview back to its triggers
  * @param seconds the playhead
  * @param playing whether it is moving
@@ -33,7 +38,8 @@ import java.util.Locale;
  * @param loop what happens at the end
  * @param seq counts up with every message, so that one which arrives late can be told apart
  */
-public record PreviewState(@Nullable String clip, float seconds, boolean playing, float speed, Loop loop, long seq) {
+public record PreviewState(
+        String slot, @Nullable String clip, float seconds, boolean playing, float speed, Loop loop, long seq) {
     private static final float MAX_SPEED = 10;
 
     /**
@@ -42,9 +48,12 @@ public record PreviewState(@Nullable String clip, float seconds, boolean playing
      */
     public static PreviewState parse(JsonObject message) {
         try {
+            String slot = message.has("slot") && message.get("slot").isJsonPrimitive()
+                    ? message.get("slot").getAsString()
+                    : "default";
             long seq = message.get("seq").getAsLong();
             if (!message.has("clip") || message.get("clip").isJsonNull()) {
-                return new PreviewState(null, 0, false, 1, Loop.AS_AUTHORED, seq);
+                return new PreviewState(slot, null, 0, false, 1, Loop.AS_AUTHORED, seq);
             }
             float seconds = message.get("time").getAsFloat();
             float speed = message.has("speed") ? message.get("speed").getAsFloat() : 1;
@@ -55,6 +64,7 @@ public record PreviewState(@Nullable String clip, float seconds, boolean playing
                     ? Loop.valueOf(message.get("loop").getAsString().toUpperCase(Locale.ROOT))
                     : Loop.AS_AUTHORED;
             return new PreviewState(
+                    slot,
                     message.get("clip").getAsString(),
                     seconds,
                     message.get("playing").getAsBoolean(),
@@ -67,5 +77,21 @@ public record PreviewState(@Nullable String clip, float seconds, boolean playing
                 | NumberFormatException e) {
             throw new IllegalArgumentException("The preview state is incomplete", e);
         }
+    }
+
+    /** Parses a {@code preview.sync} message containing a {@code states} array. */
+    public static List<PreviewState> parseBatch(JsonObject message) {
+        if (!message.has("states") || !message.get("states").isJsonArray()) {
+            throw new IllegalArgumentException("Missing states array");
+        }
+        JsonArray array = message.getAsJsonArray("states");
+        List<PreviewState> states = new ArrayList<>(array.size());
+        for (JsonElement element : array) {
+            if (!element.isJsonObject()) {
+                throw new IllegalArgumentException("Each state must be an object");
+            }
+            states.add(parse(element.getAsJsonObject()));
+        }
+        return List.copyOf(states);
     }
 }

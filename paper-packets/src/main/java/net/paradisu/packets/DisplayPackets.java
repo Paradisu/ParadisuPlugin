@@ -18,12 +18,14 @@
 package net.paradisu.packets;
 
 import io.netty.buffer.Unpooled;
+import io.papermc.paper.adventure.PaperAdventure;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
+import net.minecraft.network.protocol.game.ClientboundSetCameraPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
@@ -76,6 +78,20 @@ public final class DisplayPackets {
     private static final EntityDataAccessor<Byte> ITEM_CONTEXT =
             accessor(Display.ItemDisplay.class, "DATA_ITEM_DISPLAY_ID");
     private static final EntityDataAccessor<Float> VIEW_RANGE = accessor(Display.class, "DATA_VIEW_RANGE_ID");
+    private static final EntityDataAccessor<Byte> BILLBOARD =
+            accessor(Display.class, "DATA_BILLBOARD_RENDER_CONSTRAINTS_ID");
+    private static final EntityDataAccessor<Integer> BRIGHTNESS_OVERRIDE =
+            accessor(Display.class, "DATA_BRIGHTNESS_OVERRIDE_ID");
+    private static final EntityDataAccessor<net.minecraft.network.chat.Component> TEXT =
+            accessor(Display.TextDisplay.class, "DATA_TEXT_ID");
+    private static final EntityDataAccessor<Integer> LINE_WIDTH =
+            accessor(Display.TextDisplay.class, "DATA_LINE_WIDTH_ID");
+    private static final EntityDataAccessor<Integer> BACKGROUND_COLOR =
+            accessor(Display.TextDisplay.class, "DATA_BACKGROUND_COLOR_ID");
+    private static final EntityDataAccessor<Byte> TEXT_OPACITY =
+            accessor(Display.TextDisplay.class, "DATA_TEXT_OPACITY_ID");
+    private static final EntityDataAccessor<Byte> STYLE_FLAGS =
+            accessor(Display.TextDisplay.class, "DATA_STYLE_FLAGS_ID");
 
     private DisplayPackets() {}
 
@@ -84,12 +100,16 @@ public final class DisplayPackets {
         Location nowhere = new Location(null, 0, 0, 0);
         new Batch()
                 .spawn(0, nowhere)
+                .spawnText(0, nowhere)
                 .item(0, new ItemStack(Material.PAPER))
+                .textStyle(0, 200, 0x40000000, (byte) -1, (byte) 0, (byte) 0, -1)
+                .textContent(0, net.kyori.adventure.text.Component.empty())
                 .positionDuration(0, 1)
                 .viewRange(0, 1)
                 .transform(0, 1, new Vector3f(), new Quaternionf(), new Vector3f())
                 .teleport(0, nowhere)
                 .passengers(0, 1)
+                .setCamera(0)
                 .remove(0);
     }
 
@@ -130,6 +150,67 @@ public final class DisplayPackets {
                     Vec3.ZERO,
                     at.getYaw()));
             return this;
+        }
+
+        /** Creates a text display, showing nothing yet. */
+        public Batch spawnText(int id, Location at) {
+            this.packets.add(new ClientboundAddEntityPacket(
+                    id,
+                    UUID.randomUUID(),
+                    at.getX(),
+                    at.getY(),
+                    at.getZ(),
+                    at.getPitch(),
+                    at.getYaw(),
+                    EntityTypes.TEXT_DISPLAY,
+                    0,
+                    Vec3.ZERO,
+                    at.getYaw()));
+            return this;
+        }
+
+        /**
+         * Sets the text display's layout, background, opacity, flags, billboard mode and optional brightness override.
+         */
+        public Batch textStyle(
+                int id,
+                int lineWidth,
+                int backgroundColor,
+                byte opacity,
+                byte styleFlags,
+                byte billboard,
+                int brightnessOverride) {
+            return data(
+                    id,
+                    List.of(
+                            value(LINE_WIDTH, lineWidth),
+                            value(BACKGROUND_COLOR, backgroundColor),
+                            value(TEXT_OPACITY, opacity),
+                            value(STYLE_FLAGS, styleFlags),
+                            value(BILLBOARD, billboard),
+                            value(BRIGHTNESS_OVERRIDE, brightnessOverride)));
+        }
+
+        /** Sets the Adventure text component shown by a text display. */
+        public Batch textContent(int id, net.kyori.adventure.text.Component component) {
+            return data(id, List.of(value(TEXT, PaperAdventure.asVanilla(component))));
+        }
+
+        /** Attaches the viewer's camera to the given entity id. */
+        public Batch setCamera(int entityId) {
+            FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                buffer.writeVarInt(entityId);
+                this.packets.add(ClientboundSetCameraPacket.STREAM_CODEC.decode(buffer));
+            } finally {
+                buffer.release();
+            }
+            return this;
+        }
+
+        /** Resets the viewer's camera back to their own player entity. */
+        public Batch resetCamera(Player player) {
+            return setCamera(player.getEntityId());
         }
 
         /** Sets the item shown, drawn as in an item frame, which is what model items are made for. */

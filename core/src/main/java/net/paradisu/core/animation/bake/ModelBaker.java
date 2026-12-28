@@ -28,11 +28,14 @@ import kr.toxicity.model.api.data.blueprint.BlueprintAnimation;
 import kr.toxicity.model.api.data.blueprint.BlueprintAnimator;
 import kr.toxicity.model.api.data.blueprint.BlueprintElement;
 import kr.toxicity.model.api.data.blueprint.ModelBlueprint;
+import net.paradisu.core.animation.AnimationData;
 import net.paradisu.core.animation.pose.BakedClip;
 import net.paradisu.core.animation.pose.BakedModel;
+import net.paradisu.core.animation.pose.BakedParticleTimeline;
 import net.paradisu.core.animation.pose.Loop;
 import net.paradisu.core.animation.pose.Pose;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import java.nio.charset.StandardCharsets;
@@ -81,9 +84,30 @@ public final class ModelBaker {
             Map<String, Float> itemScales,
             @Nullable BakedModel previous,
             Set<String> unchanged) {
+        return bake(name, bbmodel, itemScales, null, previous, unchanged);
+    }
+
+    /**
+     * Bakes a model with its {@link AnimationData} (text display bones, camera bones with look-at targets, and
+     * Snowstorm-style particle timelines).
+     */
+    public static BakedModel bake(
+            String name,
+            byte[] bbmodel,
+            Map<String, Float> itemScales,
+            @Nullable AnimationData data,
+            @Nullable BakedModel previous,
+            Set<String> unchanged) {
         ModelBlueprint blueprint = BetterModelLibrary.load(name, bbmodel);
         List<Joint> joints = new ArrayList<>();
         collect(blueprint.elements(), -1, new Vector3f(), joints);
+
+        Set<String> textBones = new HashSet<>();
+        Map<String, String> cameraLookAt = new HashMap<>();
+        if (data != null) {
+            data.textNodes().forEach(t -> textBones.add(t.bone().toLowerCase(Locale.ROOT)));
+            data.cameras().forEach(c -> cameraLookAt.put(c.bone().toLowerCase(Locale.ROOT), c.lookAtBone()));
+        }
 
         int count = joints.size();
         int[] parents = new int[count];
@@ -93,12 +117,46 @@ public final class ModelBaker {
             Joint joint = joints.get(i);
             parents[i] = joint.parent();
             Float scale = itemScales.get(joint.name());
-            boolean shown = scale != null && joint.element().visibility();
-            bones.add(new BakedModel.Bone(joint.name(), shown, scale == null ? 1 : scale));
+            BakedModel.BoneKind kind;
+            boolean shown;
+            float boneScale;
+            if (cameraLookAt.containsKey(joint.name())) {
+                kind = BakedModel.BoneKind.CAMERA;
+                shown = true;
+                boneScale = 1F;
+            } else if (textBones.contains(joint.name())) {
+                kind = BakedModel.BoneKind.TEXT;
+                shown = joint.element().visibility();
+                boneScale = 1F;
+            } else if (scale != null && joint.element().visibility()) {
+                kind = BakedModel.BoneKind.ITEM;
+                shown = true;
+                boneScale = scale;
+            } else {
+                kind = BakedModel.BoneKind.NONE;
+                shown = false;
+                boneScale = 1F;
+            }
+            bones.add(new BakedModel.Bone(joint.name(), shown, boneScale, kind));
             write(restLocal, i * Pose.LOCAL, joint.position(), new Vector3f(1), joint.rotation());
         }
         float[] rest = new float[count * Pose.WORLD];
         Pose.compose(parents, restLocal, 0, new boolean[count], 0, rest, 0);
+
+        // Map camera bone index -> target bone index for look-at baking
+        Map<Integer, Integer> lookAtIndices = new HashMap<>();
+        for (int i = 0; i < count; i++) {
+            String targetName = cameraLookAt.get(joints.get(i).name());
+            if (targetName != null && !targetName.isBlank()) {
+                for (int j = 0; j < count; j++) {
+                    if (joints.get(j).name().equalsIgnoreCase(targetName)) {
+                        lookAtIndices.put(i, j);
+                        break;
+                    }
+                }
+            }
+        }
+        applyLookAt(rest, 0, lookAtIndices);
 
         boolean sameSkeleton = previous != null
                 && previous.bones().equals(bones)
@@ -108,9 +166,36 @@ public final class ModelBaker {
         blueprint.animations().forEach((clip, animation) -> {
             BakedClip kept =
                     sameSkeleton && unchanged.contains(clip) ? previous.clips().get(clip) : null;
-            clips.put(clip, kept != null ? kept : bake(clip, animation, joints, parents));
+            clips.put(clip, kept != null ? kept : bake(clip, animation, joints, parents, lookAtIndices));
         });
-        return new BakedModel(List.copyOf(bones), parents, rest, Map.copyOf(clips));
+        Map<String, BakedParticleTimeline> bakedParticles = ParticleBaker.bakeAll(data);
+        return new BakedModel(List.copyOf(bones), parents, rest, Map.copyOf(clips), bakedParticles);
+    }
+
+    /** Aim camera bones with a {@code lookAtBone} directly at their target bone's world position. */
+    static void applyLookAt(float[] world, int frameOffset, Map<Integer, Integer> lookAtIndices) {
+        if (lookAtIndices.isEmpty()) {
+            return;
+        }
+        Quaternionf q = new Quaternionf();
+        for (var entry : lookAtIndices.entrySet()) {
+            int cam = frameOffset + entry.getKey() * Pose.WORLD;
+            int tgt = frameOffset + entry.getValue() * Pose.WORLD;
+            float dx = world[tgt] - world[cam];
+            float dy = world[tgt + 1] - world[cam + 1];
+            float dz = world[tgt + 2] - world[cam + 2];
+            float horiz = (float) Math.hypot(dx, dz);
+            if (horiz < 1e-5F && Math.abs(dy) < 1e-5F) {
+                continue;
+            }
+            float yawRad = (float) Math.atan2(-dx, dz);
+            float pitchRad = (float) Math.atan2(-dy, horiz);
+            q.identity().rotateY(-yawRad).rotateX(pitchRad);
+            world[cam + 3] = q.x;
+            world[cam + 4] = q.y;
+            world[cam + 5] = q.z;
+            world[cam + 6] = q.w;
+        }
     }
 
     /** The names of the animations which are the same in two versions of a {@code .bbmodel}. */
@@ -172,7 +257,12 @@ public final class ModelBaker {
         local[at + 8] = rotation.z;
     }
 
-    private static BakedClip bake(String name, BlueprintAnimation animation, List<Joint> joints, int[] parents) {
+    private static BakedClip bake(
+            String name,
+            BlueprintAnimation animation,
+            List<Joint> joints,
+            int[] parents,
+            Map<Integer, Integer> lookAtIndices) {
         int length = Math.max(0, Math.round(animation.second() * 20));
         int count = joints.size();
         int frames = length + 1;
@@ -232,7 +322,8 @@ public final class ModelBaker {
         Loop loop = animation.loop() == AnimationIterator.Type.LOOP
                 ? Loop.LOOP
                 : animation.loop() == AnimationIterator.Type.HOLD_ON_LAST ? Loop.HOLD : Loop.ONCE;
-        return BakedClip.of(name, length, loop, animation.override(), parents, covers, local, global, jumps);
+        return BakedClip.of(
+                name, length, loop, animation.override(), parents, covers, local, global, jumps, lookAtIndices);
     }
 
     /** Fills the ticks BetterModel did not sample. */

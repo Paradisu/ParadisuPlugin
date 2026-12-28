@@ -309,7 +309,13 @@ public class AnimationCommand extends AbstractPaperCommand {
             return;
         }
         String code = this.paradisu.previewServer().createCode(player);
-        Component clickable = Component.text(code).clickEvent(ClickEvent.copyToClipboard(code));
+        var previewConfig = this.paradisu.paradisuConfig().animations().preview();
+        String url = previewConfig.publicUrl().isBlank()
+                ? "ws://127.0.0.1:" + previewConfig.port()
+                : previewConfig.publicUrl().trim();
+        String pairUri = "paradisu://pair?url="
+                + java.net.URLEncoder.encode(url, java.nio.charset.StandardCharsets.UTF_8) + "&code=" + code;
+        Component clickable = Component.text(code).clickEvent(ClickEvent.copyToClipboard(pairUri));
         Messages.sendPrefixed(sender, output.get(0), Placeholder.component("code", clickable));
     }
 
