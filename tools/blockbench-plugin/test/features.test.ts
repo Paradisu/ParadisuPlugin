@@ -56,4 +56,33 @@ test('sampleCameraPath interpolates Catmull-Rom splines', () => {
   assert.equal(sampled.points.length, 21);
   assert.deepEqual(sampled.points[0], [0, 16, 0]);
   assert.deepEqual(sampled.points[sampled.points.length - 1], [16, 16, 16]);
+
+  // Looping smooth/catmullrom wraps tangents across the start/end seam
+  const loopPath = sampleCameraPath(
+    [0, 0, 0],
+    [
+      { time: 0, position: [10, 0, 0], interpolation: 'smooth' },
+      { time: 1, position: [0, 0, 10], interpolation: 'smooth' },
+      { time: 2, position: [-10, 0, 0], interpolation: 'smooth' },
+      { time: 3, position: [0, 0, -10], interpolation: 'smooth' },
+      { time: 4, position: [10, 0, 0], interpolation: 'smooth' },
+    ],
+    20,
+    true,
+  );
+  const outDz = loopPath.points[1][2] - loopPath.points[0][2];
+  const inDz = loopPath.points[loopPath.points.length - 1][2] - loopPath.points[loopPath.points.length - 2][2];
+  assert.ok(Math.abs(outDz - inDz) < 0.05, `expected smooth seam tangents, got out=${outDz} in=${inDz}`);
+
+  // Cubic Bezier respects explicit handles
+  const bezierPath = sampleCameraPath(
+    [0, 0, 0],
+    [
+      { time: 0, position: [0, 0, 0], interpolation: 'bezier', bezierRightTime: [0.5, 0.5, 0.5], bezierRightValue: [0, 20, 0] },
+      { time: 1, position: [10, 0, 0], interpolation: 'bezier', bezierLeftTime: [-0.5, -0.5, -0.5], bezierLeftValue: [0, 20, 0] },
+    ],
+    10,
+  );
+  const midY = bezierPath.points[5][1];
+  assert.ok(midY > 10, `expected Bezier arch above 10, got ${midY}`);
 });

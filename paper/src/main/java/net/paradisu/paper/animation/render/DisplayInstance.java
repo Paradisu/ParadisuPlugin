@@ -71,6 +71,10 @@ public final class DisplayInstance implements ModelInstance {
     private final int anchor;
     /** The display/camera entity of each bone, or 0 for bones without one. */
     private int[] ids;
+    /** Continuous unwrapped yaw per camera bone to prevent ±180° branch-cut jumps. */
+    private float[] cameraYaw;
+
+    private boolean[] hasCameraYaw;
 
     private ItemStack[] items;
     private Map<String, AnimationData.TextNode> textNodes = Map.of();
@@ -135,6 +139,8 @@ public final class DisplayInstance implements ModelInstance {
     private void createBones(BakedModel model) {
         List<BakedModel.Bone> bones = model.bones();
         this.ids = new int[bones.size()];
+        this.cameraYaw = new float[bones.size()];
+        this.hasCameraYaw = new boolean[bones.size()];
         this.items = new ItemStack[bones.size()];
         for (int i = 0; i < bones.size(); i++) {
             BakedModel.Bone bone = bones.get(i);
@@ -511,6 +517,15 @@ public final class DisplayInstance implements ModelInstance {
                         ? new Vector3f(targetOffset).sub(translation)
                         : rotation.transform(new Vector3f(0F, 0F, -1F));
                 float yaw = (float) Math.toDegrees(Math.atan2(-forward.x, forward.z));
+                int bIdx = update.bone();
+                if (this.hasCameraYaw[bIdx]) {
+                    float prev = this.cameraYaw[bIdx];
+                    float delta = ((yaw - prev + 540F) % 360F + 360F) % 360F - 180F;
+                    yaw = prev + delta;
+                } else {
+                    this.hasCameraYaw[bIdx] = true;
+                }
+                this.cameraYaw[bIdx] = yaw;
                 float pitch = (float) Math.toDegrees(Math.atan2(-forward.y, Math.hypot(forward.x, forward.z)));
                 camLoc.setYaw(yaw);
                 camLoc.setPitch(pitch);

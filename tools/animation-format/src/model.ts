@@ -1,6 +1,16 @@
 /** Turns a parsed `.bbmodel` into a bone tree, reporting anything an artist has to fix. */
 import { NAME_PATTERN, textureStem } from './names.ts';
-import { FACE_NAMES, type BBElement, type BBModel, type BBOutliner, type Issue, type Vec3 } from './types.ts';
+import {
+  CAMERA_TYPE,
+  FACE_NAMES,
+  PARTICLE_EMITTER_TYPE,
+  TEXT_DISPLAY_TYPE,
+  type BBElement,
+  type BBModel,
+  type BBOutliner,
+  type Issue,
+  type Vec3,
+} from './types.ts';
 
 export interface Bone {
   /** Lower-cased, which is how the server looks bones up. */
@@ -25,6 +35,8 @@ export interface ParsedModel {
 
 /** Element types that carry no geometry. */
 const IGNORED_TYPES = new Set(['locator', 'null_object', 'camera', 'bounding_box']);
+/** Paradisu custom element types promoted to virtual bones on export. */
+const PARADISU_ELEMENT_TYPES = new Set([TEXT_DISPLAY_TYPE, CAMERA_TYPE, PARTICLE_EMITTER_TYPE]);
 
 export function parseModel(model: BBModel, issues: Issue[]): ParsedModel {
   const error = (message: string) => issues.push({ severity: 'error', message });
@@ -53,6 +65,8 @@ export function parseModel(model: BBModel, issues: Issue[]): ParsedModel {
         else warn(`Cube \`${element.name ?? '?'}\` is not inside a bone, so it will not be visible`);
       } else if (type === 'mesh') {
         error(`Bone \`${parent?.name ?? element.name ?? '?'}\`: meshes are not supported yet`);
+      } else if (PARADISU_ELEMENT_TYPES.has(type)) {
+        addName(element.name ?? '');
       } else if (!IGNORED_TYPES.has(type)) {
         error(`\`${element.name ?? '?'}\`: elements of type "${type}" are not supported`);
       }

@@ -7,7 +7,6 @@ import {
   importSnowstormJson,
   type JavaParticleEffect,
 } from '@paradisu/animation-format';
-import { openParticleStudioDialog } from './particle-studio.ts';
 
 export const PARTICLE_TEMPLATES: Record<string, () => JavaParticleEffect> = {
   flame_fountain: () => ({
@@ -61,14 +60,6 @@ export const PARTICLE_TEMPLATES: Record<string, () => JavaParticleEffect> = {
     motion: { mode: 'velocity', direction: 'custom', vector: [0.2, -0.3, 0.1], speed: 0.04, spread: 25 },
   }),
 };
-
-/** Opens the Snowstorm-style Java Particle Studio dialog. */
-export function openParticleEditorDialog(
-  initial: JavaParticleEffect,
-  onSave: (effect: JavaParticleEffect) => void,
-): void {
-  openParticleStudioDialog(initial, onSave);
-}
 
 /** Prompts to import a Bedrock Snowstorm `.particle.json` file. */
 export function importSnowstormDialog(onImport: (effect: JavaParticleEffect) => void): void {

@@ -1,7 +1,6 @@
 /** Turns the open model into what the server and the client need for a preview. */
-import { exportModel, type Issue } from '@paradisu/animation-format';
+import { buildPackZip, exportModel, type Issue } from '@paradisu/animation-format';
 import { strFromU8 } from 'fflate';
-import { buildPack } from './pack.ts';
 
 export interface Preview {
   issues: Issue[];
@@ -26,7 +25,7 @@ export async function preparePreview(
   const namespace = slotId ? `paradisu_preview_${sessionId}_${slotId}` : `paradisu_preview_${sessionId}`;
   const model = await exportModel(fileName, source, { namespace });
   if (model.issues.some(issue => issue.severity === 'error')) return { issues: model.issues };
-  const zip = buildPack(model.pack);
+  const zip = buildPackZip(model.pack, 'Paradisu model preview');
   return {
     issues: model.issues,
     zip,

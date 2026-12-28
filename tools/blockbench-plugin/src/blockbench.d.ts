@@ -20,8 +20,31 @@ declare global {
   }
 
   class Action {
-    constructor(id: string, options: { name: string; icon: string; description?: string; click: () => void });
+    constructor(
+      id: string,
+      options: {
+        name: string;
+        icon: string;
+        description?: string;
+        category?: string;
+        condition?: unknown;
+        click: () => void;
+      },
+    );
+    id?: string;
+    click(): void;
     delete(): void;
+  }
+
+  class MenuSeparator {
+    constructor(id?: string, label?: string);
+  }
+
+  class Menu {
+    constructor(structure: unknown[], options?: { searchable?: boolean });
+    structure: unknown[];
+    addAction(action: unknown, path?: string): void;
+    removeAction(action: unknown): void;
   }
 
   class BarMenu {
@@ -90,10 +113,14 @@ declare global {
     time: number;
     playing: boolean;
     playback_speed: number;
+    selected_animator?: GeneralAnimator | null;
     setTime(seconds: number): void;
   };
 
-  const BarItems: { looped_animation_playback?: { value: boolean } };
+  const BarItems: {
+    looped_animation_playback?: { value: boolean };
+    add_element?: { side_menu?: Menu };
+  };
 
   class Panel {
     constructor(
@@ -140,6 +167,7 @@ declare global {
     loop: 'once' | 'hold' | 'loop';
     length: number;
     select(): void;
+    getBoneAnimator?(node?: unknown): BoneAnimator | undefined;
   }
 
   interface CompileEvent {
@@ -160,6 +188,9 @@ declare global {
     export_path: string;
     saved: boolean;
     model_3d: THREE.Object3D;
+    nodes_3d?: Record<string, THREE.Object3D>;
+    elements?: OutlinerElement[];
+    selected_elements?: OutlinerElement[];
     paradisu?: unknown;
     animations?: BlockbenchAnimation[];
     select(): void;
@@ -185,14 +216,134 @@ declare global {
     rotation: [number, number, number];
     mesh: THREE.Object3D;
     children: unknown[];
-    paradisu_text_display?: string;
-    paradisu_camera?: string;
-    paradisu_particle_emitter?: string;
     select(): void;
     addTo(parent?: BlockbenchGroup): BlockbenchGroup;
     init(): BlockbenchGroup;
     createUniqueName(): void;
+    openUp?(): void;
   }
+
+  class OutlinerElement {
+    constructor(data?: Record<string, any>, uuid?: string);
+    uuid: string;
+    name: string;
+    type: string;
+    title: string;
+    icon: string;
+    position: [number, number, number];
+    rotation: [number, number, number];
+    scale?: [number, number, number];
+    visibility: boolean;
+    locked: boolean;
+    selected: boolean;
+    parent: BlockbenchGroup | 'root' | undefined;
+    mesh: THREE.Object3D;
+    scene_object?: THREE.Object3D;
+    buttons: unknown[];
+    menu: Menu;
+    preview_controller: {
+      updateTransform(element: OutlinerElement): void;
+      updateSelection(element: OutlinerElement): void;
+      updateGeometry?(element: OutlinerElement): void;
+      remove?(element: OutlinerElement): void;
+    };
+    extend(data: Record<string, any>): this;
+    select(event?: unknown, isOutlinerClick?: boolean): this;
+    unselect(...args: unknown[]): this;
+    addTo(parent?: BlockbenchGroup | OutlinerElement): this;
+    init(): this;
+    remove(): void;
+    createUniqueName(): void;
+    sanitizeName?(): void;
+    static behavior: Record<string, unknown>;
+    static properties: Record<string, Property>;
+    static animator?: typeof BoneAnimator;
+    static types: Record<string, typeof OutlinerElement>;
+    static all: OutlinerElement[];
+    static selected: OutlinerElement[];
+    static registerType(constructor: typeof OutlinerElement, id: string): void;
+  }
+
+  const OutlinerNode: {
+    uuids: Record<string, BlockbenchGroup | OutlinerElement | undefined>;
+  };
+
+  const Outliner: {
+    ROOT: 'root';
+    root: unknown[];
+    selected: OutlinerElement[];
+    elements: OutlinerElement[];
+    buttons: {
+      export?: unknown;
+      locked?: unknown;
+      visibility?: unknown;
+    };
+    control_menu_group: unknown[];
+  };
+
+  class NodePreviewController {
+    constructor(
+      type: typeof OutlinerElement,
+      methods: {
+        setup(this: NodePreviewController, element: any): void;
+        updateTransform?(this: NodePreviewController, element: any): void;
+        updateSelection?(this: NodePreviewController, element: any): void;
+        updateGeometry?(this: NodePreviewController, element: any): void;
+        remove?(this: NodePreviewController, element: any): void;
+      },
+    );
+    dispatchEvent(name: string, data: Record<string, unknown>): void;
+    updateTransform?(element: any): void;
+    remove?(element: any): void;
+  }
+
+  class GeneralAnimator {
+    constructor(uuid?: string, animation?: BlockbenchAnimation);
+    uuid: string;
+    animation: BlockbenchAnimation;
+    selected: boolean;
+    expanded: boolean;
+    muted: Record<string, boolean>;
+    channels: Record<string, { name: string; mutable?: boolean; transform?: boolean; max_data_points?: number }>;
+    [channel: string]: any;
+    select(elementIsSelected?: boolean): this;
+    addToTimeline(endOfList?: boolean): this;
+    addKeyframe(data: Record<string, any>, uuid?: string): any;
+    createKeyframe(value: unknown, time: number, channel: string, undo?: boolean, select?: boolean): any;
+    interpolate(channel: string): number[] | undefined;
+  }
+
+  class BoneAnimator extends GeneralAnimator {
+    constructor(uuid?: string, animation?: BlockbenchAnimation, name?: string);
+    _name?: string;
+    type: string;
+    element?: OutlinerElement;
+    group?: BlockbenchGroup;
+    displayFrame(multiplier?: number): void;
+    displayPosition(arr?: number[], multiplier?: number): this;
+    displayRotation(arr?: number[], multiplier?: number): this;
+    displayScale(arr?: number[], multiplier?: number): this;
+  }
+
+  const Animator: {
+    open?: boolean;
+    preview(): void;
+  };
+
+  const Format: {
+    euler_order?: string;
+  };
+
+  const Transformer: {
+    children?: (THREE.Object3D & {
+      handles?: { children?: THREE.Object3D[] };
+      pickers?: { children?: THREE.Object3D[] };
+      handleGizmos?: Record<string, unknown>;
+    })[];
+  };
+
+  function unselectAllElements(): void;
+  function updateSelection(): void;
 
   interface BlockbenchLocator {
     uuid: string;
@@ -228,19 +379,29 @@ declare global {
   class Property {
     constructor(
       target: unknown,
-      type: 'string' | 'number' | 'boolean',
+      type: 'string' | 'number' | 'boolean' | 'vector',
       name: string,
-      options: {
+      options?: {
         label?: string;
-        default?: string | number | boolean;
+        default?: string | number | boolean | number[];
         exposed?: boolean;
-        condition?: (point: { keyframe: { channel: string } }) => boolean;
+        condition?: ((point: { keyframe: { channel: string } }) => boolean) | (() => boolean);
+        inputs?: {
+          element_panel?: {
+            input: FormField;
+            onChange?: () => void;
+          };
+        };
       },
     );
+    reset(instance: unknown): void;
+    merge(instance: unknown, data: unknown): void;
     delete(): void;
   }
 
-  const KeyframeDataPoint: unknown;
+  const KeyframeDataPoint: {
+    properties?: Record<string, { condition?: (point: { keyframe: { channel: string; transform?: boolean; animator?: { type?: string } } }) => boolean }>;
+  };
 
   const EffectAnimator: {
     addChannel(channel: string, options: { name: string; mutable: boolean; max_data_points: number }): void;

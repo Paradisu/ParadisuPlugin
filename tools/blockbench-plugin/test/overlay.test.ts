@@ -3,20 +3,16 @@ import { test } from 'node:test';
 import { marksAt, Overlay, type EffectKeyframeData } from '../src/overlay.ts';
 
 const keyframes: EffectKeyframeData[] = [
-  { channel: 'paradisu_text', time: 1, data_points: [{ paradisu_text: '<gold>Hello', paradisu_seconds: 0.5, paradisu_height: 2 }] },
   { channel: 'particle', time: 0, data_points: [{ effect: 'flame', locator: 'hand' }] },
   { channel: 'particle', time: 0, data_points: [{ effect: 'own', file: '/effects/own.json' }] },
   { channel: 'sound', time: 0, data_points: [{ effect: 'bell' }] },
 ];
 
-test('texts and particles show for their time only', () => {
-  const texts = (time: number) => marksAt(time, keyframes, [{ text: '<b>Always', offset: [0, 1, 0] }]).map(m => m.text);
-  assert.deepEqual(texts(0), ['<b>Always', '<gray>✦ flame (approximate)']);
-  assert.deepEqual(texts(0.5), ['<b>Always']);
-  assert.deepEqual(texts(1), ['<b>Always', '<gold>Hello']);
-  assert.deepEqual(texts(1.45), ['<b>Always', '<gold>Hello']);
-  assert.deepEqual(texts(1.5), ['<b>Always']);
-  assert.deepEqual(marksAt(1.2, keyframes, [])[0].offset, [0, 2, 0]);
+test('raw vanilla particles show for their time only', () => {
+  const texts = (time: number) => marksAt(time, keyframes).map(m => m.text);
+  assert.deepEqual(texts(0), ['<gray>flame (approximate)']);
+  assert.deepEqual(texts(0.45), ['<gray>flame (approximate)']);
+  assert.deepEqual(texts(0.5), []);
 });
 
 test('the overlay keeps a sprite per mark and removes the rest', () => {

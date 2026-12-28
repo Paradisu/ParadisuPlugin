@@ -1,12 +1,11 @@
 /**
- * Shows in Blockbench what only the game would otherwise draw: text, and roughly where particles happen. Sounds, and
- * particle files, Blockbench plays by itself.
+ * Minimal viewport marker overlay for raw vanilla `Effects -> particle` keyframes
+ * that do not have a Bedrock `.particle.json` file.
  */
-import { TEXT_CHANNEL, TEXT_SECONDS } from '@paradisu/animation-format';
 import type { FontRegistry } from './font-loader.ts';
 import { renderTextDisplayCanvas } from './text-renderer.ts';
 
-/** Seconds a particle is marked for. */
+/** Seconds a raw particle marker is shown for. */
 const PARTICLE_SECONDS = 0.5;
 /** Model units per block. */
 const BLOCK = 16;
@@ -20,10 +19,6 @@ export interface EffectKeyframeData {
     effect?: string;
     file?: string;
     locator?: string;
-    paradisu_text?: string;
-    paradisu_seconds?: number;
-    paradisu_bone?: string;
-    paradisu_height?: number;
   }[];
 }
 
@@ -35,32 +30,21 @@ export interface Mark {
   offset: [number, number, number];
 }
 
-/** What shows at a time of an animation, on top of the model's lasting texts. */
-export function marksAt(
-  time: number,
-  keyframes: EffectKeyframeData[],
-  lasting: { text: string; locator?: string; offset?: number[] }[],
-): Mark[] {
-  // In game ticks, as the server does
+/** Raw vanilla particle markers active at `time` on the Effects track. */
+export function marksAt(time: number, keyframes: EffectKeyframeData[]): Mark[] {
   const tick = time * 20;
   const within = (start: number, seconds: number) =>
     tick >= Math.round(start * 20) && tick < Math.round(start * 20) + Math.round(seconds * 20);
-  const marks: Mark[] = lasting.map(({ text, locator, offset }) => ({
-    text,
-    bone: locator,
-    offset: [offset?.[0] ?? 0, offset?.[1] ?? 0, offset?.[2] ?? 0],
-  }));
+  const marks: Mark[] = [];
   for (const keyframe of keyframes) {
+    if (keyframe.channel !== 'particle') continue;
     for (const point of keyframe.data_points) {
-      if (keyframe.channel === TEXT_CHANNEL && point.paradisu_text) {
-        if (!within(keyframe.time, Number(point.paradisu_seconds ?? TEXT_SECONDS))) continue;
+      if (point.effect && !point.file && within(keyframe.time, PARTICLE_SECONDS)) {
         marks.push({
-          text: point.paradisu_text,
-          bone: point.paradisu_bone || undefined,
-          offset: [0, Number(point.paradisu_height ?? 0), 0],
+          text: `<gray>${point.effect} (approximate)`,
+          bone: point.locator || undefined,
+          offset: [0, 0, 0],
         });
-      } else if (keyframe.channel === 'particle' && point.effect && !point.file && within(keyframe.time, PARTICLE_SECONDS)) {
-        marks.push({ text: `<gray>✦ ${point.effect} (approximate)`, bone: point.locator || undefined, offset: [0, 0, 0] });
       }
     }
   }
@@ -99,7 +83,6 @@ export class Overlay {
         targetMesh.getWorldPosition(position);
         this.root!.worldToLocal(position);
       }
-      // The game's x and z point the other way from Blockbench's
       position.x -= mark.offset[0] * BLOCK;
       position.y += mark.offset[1] * BLOCK;
       position.z -= mark.offset[2] * BLOCK;
@@ -123,7 +106,6 @@ export class Overlay {
   }
 }
 
-/** A billboarded MiniMessage text sprite rendered with the Text Display canvas renderer. */
 function label(text: string, fonts?: FontRegistry): THREE.Sprite {
   const { canvas, pixelWidth, pixelHeight } = renderTextDisplayCanvas(
     { text, backgroundColor: 'default', alignment: 'center', shadow: true, lineWidth: 200 },

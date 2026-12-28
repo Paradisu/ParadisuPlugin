@@ -54,6 +54,10 @@ export interface BBFace {
   texture?: number | false | null | string;
 }
 
+export const TEXT_DISPLAY_TYPE = 'paradisu_text_display';
+export const CAMERA_TYPE = 'paradisu_camera';
+export const PARTICLE_EMITTER_TYPE = 'paradisu_particle_emitter';
+
 export interface BBElement {
   uuid: string;
   name?: string;
@@ -61,19 +65,44 @@ export interface BBElement {
   from?: Vec3;
   to?: Vec3;
   origin?: Vec3;
+  position?: Vec3;
   rotation?: Vec3;
+  scale?: Vec3;
+  visibility?: boolean;
   inflate?: number;
   light_emission?: number;
   faces?: Partial<Record<FaceName, BBFace>>;
+  /** Paradisu Text Display element fields */
+  text?: string;
+  lineWidth?: number;
+  backgroundColor?: string;
+  textOpacity?: number;
+  alignment?: TextAlignment;
+  shadow?: boolean;
+  seeThrough?: boolean;
+  billboard?: TextBillboard;
+  brightness?: { block: number; sky: number };
+  /** Paradisu Camera element fields */
+  fov?: number;
+  lookAtBone?: string;
+  showPath?: boolean;
+  showFrustum?: boolean;
+  pathColor?: string;
+  /** Paradisu Particle Emitter element fields */
+  preset?: string;
+  showShape?: boolean;
+  shapeColor?: string;
+  previewLoop?: boolean;
+  /** Shared audience field on Text Display & Particle Emitter elements */
+  audience?: string;
 }
 
 export interface BBGroup {
   uuid: string;
   name?: string;
   origin?: Vec3;
-  paradisu_text_display?: TextDisplayConfig | string;
-  paradisu_camera?: CameraConfig | string;
-  paradisu_particle_emitter?: ParticleEmitterNodeConfig | string;
+  rotation?: Vec3;
+  visibility?: boolean;
 }
 
 /** An outliner entry is an element uuid, or a bone with children. Blockbench 5 keeps bone data in `groups`. */
@@ -92,6 +121,9 @@ export interface BBTexture {
 }
 
 export interface BBDataPoint {
+  x?: number | string;
+  y?: number | string;
+  z?: number | string;
   effect?: string;
   locator?: string;
   script?: string;
@@ -99,8 +131,6 @@ export interface BBDataPoint {
   paradisu_audience?: string;
   paradisu_text?: string;
   paradisu_seconds?: number;
-  paradisu_bone?: string;
-  paradisu_height?: number;
   /** Sound parameters */
   paradisu_volume?: number;
   paradisu_pitch?: number;
@@ -109,10 +139,10 @@ export interface BBDataPoint {
   paradisu_positional?: boolean;
   paradisu_stop_on_end?: boolean;
   paradisu_seed?: string | number;
-  /** Particle preset reference */
+  /** Particle preset override on ParadisuParticleEmitter `emit` channel */
   paradisu_preset?: string;
-  /** Camera cutscene channel */
-  paradisu_camera_node?: string;
+  /** Camera action on ParadisuCamera `cut` channel ('attach' | 'release') */
+  paradisu_camera_action?: 'attach' | 'release';
 }
 
 export interface BBKeyframe {

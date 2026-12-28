@@ -33,26 +33,19 @@ or a restart of Blockbench; a session lasts 12 hours, until the server restarts.
 Models must use cubes (no meshes), and names of bones and files only `a-z 0-9 _ .`. The panel lists problems;
 click one to select its bone or animation.
 
-## Sounds, particles, text and triggers
+## Sounds, particles, text, cameras and triggers
 
-Install the plugin **before** opening a model: a model which was already open must be reopened, or its timed text and
-audiences are lost when you save.
+Install the plugin **before** opening a model: a model which was already open must be reopened, or its custom elements and keyframe fields are lost when you save.
 
-- **Sounds and particles:** add them on the animation's Effects timeline, using Minecraft ids such as
-  `minecraft:block.bell.use` or `minecraft:flame` as the effect name. In Blockbench, choose a sound file with the
-  button beside the name to hear it. A particle without a particle file is marked *(approximate)* where it happens;
-  the game shows the real one.
-- **Audience:** each sound, particle and timed text has an *Audience* field: `all` (the default), `trigger` (the
-  player who set the animation off; in a preview, you) or `permission:<node>`.
-- **Timed text:** add a keyframe on the *Paradisu text* row of the Effects timeline, and give it a text
-  (MiniMessage), how long it shows, and optionally a bone and a height.
-- **Lasting text:** *Add…* under *Texts* in the panel. It shows for as long as the model does.
-- **Triggers:** *Add…* under *Triggers* sets what starts an animation. A placement in game can override them.
+- **Custom Elements (Outliner `+` menu, `Paradisu` menu, or `Inspector` tab):**
+  - **Text Display (`paradisu_text_display`):** 3D-rigged MiniMessage text display with `Position`, `Rotation`, `Scale`, and `Text` timeline channels. Edit properties in Blockbench's `ELEMENT` panel (Edit mode) or the `Paradisu` panel's `Inspector` tab.
+  - **Camera (`paradisu_camera`):** Cutscene camera with 3D frustum, spline path preview, Look-At target, `Position`, `Rotation`, and `Camera Cut` (`attach` / `release`) timeline channels. Toggle **Look Through Camera** and **Attach / Detach In-Game Camera** directly in `Inspector` or from the persistent Active Camera bar at the top of the panel.
+  - **Particle Emitter (`paradisu_particle_emitter`):** 3D particle emitter with shape wireframe, `Position`, `Rotation`, and `Emit` timeline channels. Click `+` on `Emit` on the emitter's timeline track (or **Emit at Playhead** in `Inspector`) to fire its particle preset at that exact time.
+- **Sounds:** Add them on the animation's native `Effects -> Sound` timeline channel using Minecraft or custom pack IDs (with volume, pitch, pitch variance, category, positional, stop-on-end, seed, and audience fields). Browse and preview custom `.ogg` sounds from the `Assets` tab's **Sound Browser**.
+- **Particle Presets & Pack Folder:** Manage reusable Java particle presets (Particle Studio and Snowstorm `.particle.json` import) and your resource pack folder in the `Assets` tab.
+- **Triggers:** Add playback triggers (`loop`, `proximity`, `interact`) in the `Triggers` tab. A placement in game can override them.
 
-Scrubbing in game shows and hides timed texts for the moment you are at. Sounds and particles only happen while
-playing.
-
-All of it is saved in the `.bbmodel`. The [format](../animation-format/README.md#triggers-and-text) has the details.
+All of it is saved in the `.bbmodel`. The [format](../animation-format/README.md#custom-elements-and-effects) has the details.
 
 ## Release a model
 

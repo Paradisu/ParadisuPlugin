@@ -135,33 +135,130 @@ test('the CLI builds a pack without touching the rest of it, and fails on errors
   assert.match(run.stderr, /broken.bbmodel.*not a valid/);
 });
 
-test('audiences and timed texts are exported from the effects track', async () => {
+test('custom Paradisu elements are promoted to virtual bones and their channels exported', async () => {
   const source = JSON.parse(fixture('pf_animated'));
   const keyframe = (channel: string, time: number, point: object) => ({ channel, time, data_points: [point] });
+  source.paradisu = {
+    particles: {
+      spark_burst: {
+        name: 'spark_burst',
+        particle: 'minecraft:end_rod',
+        seed: 1,
+        emitter: { duration: 0, rateMode: 'instant', count: 10, maxParticles: 20, shape: { type: 'point' } },
+        motion: { mode: 'velocity', direction: 'outward', speed: 0.2, spread: 5 },
+      },
+    },
+  };
+  source.elements.push(
+    {
+      uuid: 'td-1',
+      name: 'sign_text',
+      type: 'paradisu_text_display',
+      position: [0, 16, 0],
+      text: '<gold>Welcome',
+      lineWidth: 180,
+      alignment: 'center',
+      billboard: 'fixed',
+    },
+    {
+      uuid: 'cam-1',
+      name: 'intro_cam',
+      type: 'paradisu_camera',
+      position: [0, 24, -32],
+      fov: 65,
+      lookAtBone: 'body',
+    },
+    {
+      uuid: 'em-1',
+      name: 'sparks',
+      type: 'paradisu_particle_emitter',
+      position: [0, 8, 0],
+      preset: 'spark_burst',
+      audience: 'trigger',
+    },
+  );
+  source.outliner.push('td-1', 'cam-1', 'em-1');
   source.animations[0].animators.effects = {
     type: 'effect',
     keyframes: [
       keyframe('sound', 0, { effect: 'entity.pig.ambient', paradisu_audience: 'permission:show.vip' }),
       keyframe('sound', 0.5, { effect: 'entity.cow.ambient', paradisu_audience: 'all' }),
-      keyframe('paradisu_text', 1, { paradisu_text: 'Hi', paradisu_seconds: 0.5, paradisu_bone: 'screen', paradisu_height: 2, paradisu_audience: 'trigger' }),
-      keyframe('paradisu_text', 0, { paradisu_text: 'Default length' }),
-      keyframe('paradisu_text', 0, { paradisu_text: '' }),
     ],
   };
+  source.animations[0].animators['td-1'] = {
+    name: 'sign_text',
+    type: 'paradisu_text_display',
+    keyframes: [
+      keyframe('position', 0, { x: 0, y: 0, z: 0 }),
+      keyframe('text', 1, { paradisu_text: 'Hi', paradisu_seconds: 0.5, paradisu_audience: 'trigger' }),
+      keyframe('text', 0, { paradisu_text: 'Default length' }),
+    ],
+  };
+  source.animations[0].animators['cam-1'] = {
+    name: 'intro_cam',
+    type: 'paradisu_camera',
+    keyframes: [
+      keyframe('position', 0, { x: 0, y: 0, z: 0 }),
+      keyframe('cut', 0.5, { paradisu_camera_action: 'attach', paradisu_audience: 'trigger' }),
+      keyframe('cut', 1.5, { paradisu_camera_action: 'release' }),
+    ],
+  };
+  source.animations[0].animators['em-1'] = {
+    name: 'sparks',
+    type: 'paradisu_particle_emitter',
+    keyframes: [
+      keyframe('emit', 1.0, {}),
+    ],
+  };
+
   const result = await exportModel('pf_animated', JSON.stringify(source));
   assert.deepEqual(result.issues.filter(i => i.severity === 'error'), []);
   const data = JSON.parse(new TextDecoder().decode(result.bundle.get('pf_animated/animation.json')!));
+  const stripped = JSON.parse(new TextDecoder().decode(result.bundle.get('pf_animated/model.bbmodel')!));
   const clip = data.animations[source.animations[0].name];
-  assert.deepEqual(clip.effects.map((e: any) => e.audience), ['permission:show.vip', undefined]);
-  assert.deepEqual(clip.texts, [
-    { start: 0, end: 40, text: 'Default length' },
-    { start: 20, end: 30, text: 'Hi', locator: 'screen', offset: [0, 2, 0], audience: 'trigger' },
-  ]);
 
+  // Custom elements removed from stripped elements and promoted to virtual groups
+  assert.ok(!stripped.elements.some((e: any) => ['td-1', 'cam-1', 'em-1'].includes(e.uuid)));
+  assert.ok(stripped.groups.some((g: any) => g.uuid === 'td-1' && g.name === 'sign_text'));
+  assert.ok(stripped.groups.some((g: any) => g.uuid === 'cam-1' && g.name === 'intro_cam'));
+  assert.ok(stripped.groups.some((g: any) => g.uuid === 'em-1' && g.name === 'sparks'));
+  // Transform keyframes promoted to bone animators; custom channels stripped
+  assert.equal(stripped.animations[0].animators['cam-1'].type, 'bone');
+  assert.equal(stripped.animations[0].animators['cam-1'].keyframes.length, 1);
+
+  assert.equal(data.textNodes.length, 1);
+  assert.equal(data.textNodes[0].bone, 'sign_text');
+  assert.equal(data.cameras.length, 1);
+  assert.equal(data.cameras[0].bone, 'intro_cam');
+  assert.equal(data.cameras[0].fov, 65);
+
+  assert.deepEqual(clip.texts, [
+    { start: 0, end: 40, text: 'Default length', locator: 'sign_text' },
+    { start: 20, end: 30, text: 'Hi', locator: 'sign_text', audience: 'trigger' },
+  ]);
+  assert.deepEqual(clip.cameraCuts, [
+    { tick: 10, camera: 'intro_cam', audience: 'trigger' },
+    { tick: 30, camera: '' },
+  ]);
+  assert.deepEqual(
+    clip.effects.map((e: any) => ({ tick: e.tick, type: e.type, preset: e.preset, locator: e.locator, audience: e.audience })),
+    [
+      { tick: 0, type: 'sound', preset: undefined, locator: undefined, audience: 'permission:show.vip' },
+      { tick: 10, type: 'sound', preset: undefined, locator: undefined, audience: undefined },
+      { tick: 20, type: 'particle', preset: 'spark_burst', locator: 'sparks', audience: 'trigger' },
+    ],
+  );
+
+  // Validation errors on custom element channels
+  source.animations[0].animators['td-1'].keyframes = [
+    keyframe('text', 0, { paradisu_text: 'Never', paradisu_seconds: 0 }),
+  ];
+  source.animations[0].animators['em-1'].keyframes = [
+    keyframe('emit', 0, { paradisu_preset: 'missing_preset' }),
+  ];
   source.animations[0].animators.effects.keyframes = [
-    keyframe('paradisu_text', 0, { paradisu_text: 'Never', paradisu_seconds: 0 }),
     keyframe('sound', 0, { effect: 'entity.pig.ambient', paradisu_audience: 'Everyone here' }),
   ];
   const broken = await exportModel('pf_animated', JSON.stringify(source));
-  assert.equal(broken.issues.filter(i => i.severity === 'error').length, 2);
+  assert.equal(broken.issues.filter(i => i.severity === 'error').length, 3);
 });

@@ -1,45 +1,20 @@
 /**
- * Accurate main-viewport Java particle overlay for Blockbench:
- * - Resolves both Group (bone) and Locator world positions + world rotations
+ * Main-viewport Java particle overlay for Blockbench:
+ * - Reads `emit` keyframes directly from `ParadisuParticleEmitter` animators
  * - Renders sprite-textured, distance-attenuated particles matching Particle Studio
- * - Supports live Idle-Loop preview for Particle Emitter nodes while positioning in Animate mode
+ * - Supports live Idle-Loop preview for `ParadisuParticleEmitter` elements
  */
 import type { JavaParticleEffect } from '@paradisu/animation-format';
-import { readEmitterConfig } from './emitter-nodes.ts';
-import type { EffectKeyframeData } from './overlay.ts';
+import { resolveMeshLocalTransform, type ParticleEmitterElement } from './elements/index.ts';
 import { getParticleDef, type SpriteKind } from './particle-catalog.ts';
 import { simulateParticlesAt } from './particle-sim.ts';
 import { buildParticlePoints, createParticleAtlasTexture } from './particle-sprites.ts';
 
 const BLOCK = 16;
 
-interface ResolvedTransform {
-  position: THREE.Vector3;
-  quaternion: THREE.Quaternion;
-}
-
-/** Resolves a bone (`Group.all`) or Blockbench `Locator` (`Locator.all`) into `Project.model_3d` local space. */
-export function resolveAttachmentTransform(name: string | undefined): ResolvedTransform {
-  const position = new THREE.Vector3();
-  const quaternion = new THREE.Quaternion();
-  if (!name || !Project) return { position, quaternion };
-
-  const lower = name.toLowerCase();
-  const group = Group.all.find(g => g.name.toLowerCase() === lower);
-  const locator = !group && typeof Locator !== 'undefined'
-    ? Locator.all.find(l => l.name.toLowerCase() === lower)
-    : undefined;
-  const targetMesh = group?.mesh ?? locator?.mesh;
-
-  if (targetMesh) {
-    targetMesh.getWorldPosition(position);
-    Project.model_3d.worldToLocal(position);
-    targetMesh.getWorldQuaternion(quaternion);
-    const rootQuat = new THREE.Quaternion();
-    Project.model_3d.getWorldQuaternion(rootQuat);
-    quaternion.premultiply(rootQuat.invert());
-  }
-  return { position, quaternion };
+interface EmitKeyframe {
+  time: number;
+  data_points?: { paradisu_preset?: string }[];
 }
 
 export class ParticleOverlay {
@@ -47,25 +22,25 @@ export class ParticleOverlay {
   private atlasTex: THREE.CanvasTexture | undefined;
   private idleRaf = 0;
   private idleStartMs = 0;
-  private lastKeyframes: EffectKeyframeData[] = [];
+  private lastEmitters: ParticleEmitterElement[] = [];
   private lastPresets: Record<string, JavaParticleEffect> = {};
   private lastTime = 0;
 
   draw(
     time: number,
-    keyframes: EffectKeyframeData[],
+    emitters: ParticleEmitterElement[],
     presets: Record<string, JavaParticleEffect>,
   ): void {
     this.lastTime = time;
-    this.lastKeyframes = keyframes;
+    this.lastEmitters = emitters;
     this.lastPresets = presets;
-    this.renderFrame(time, keyframes, presets);
+    this.renderFrame(time, emitters, presets);
     this.syncIdleLoop();
   }
 
   private renderFrame(
     time: number,
-    keyframes: EffectKeyframeData[],
+    emitters: ParticleEmitterElement[],
     presets: Record<string, JavaParticleEffect>,
   ): void {
     this.clearPoints();
@@ -77,10 +52,10 @@ export class ParticleOverlay {
       size: number; sprite: SpriteKind;
     }[] = [];
 
-    const appendSim = (effect: JavaParticleEffect, elapsed: number, locatorName: string | undefined) => {
+    const appendSim = (effect: JavaParticleEffect, elapsed: number, mesh: THREE.Object3D | undefined) => {
       const sim = simulateParticlesAt(effect, elapsed);
       if (sim.length === 0) return;
-      const { position, quaternion } = resolveAttachmentTransform(locatorName);
+      const { position, quaternion } = resolveMeshLocalTransform(mesh);
       const local = new THREE.Vector3();
       for (const p of sim) {
         // Minecraft +X/+Z are negated in Blockbench local space
@@ -99,31 +74,32 @@ export class ParticleOverlay {
       }
     };
 
-    // 1. Keyframe-triggered particles on the Effects track
-    const activeEmitterBones = new Set<string>();
-    for (const kf of keyframes) {
-      if (kf.channel !== 'particle') continue;
-      const elapsed = time - kf.time;
-      if (elapsed < 0 || elapsed > 15) continue;
-      for (const dp of kf.data_points) {
-        const presetName = (dp as { paradisu_preset?: string }).paradisu_preset;
-        if (!presetName || !presets[presetName]) continue;
-        if (dp.locator) activeEmitterBones.add(dp.locator.toLowerCase());
-        appendSim(presets[presetName], elapsed, dp.locator);
-      }
-    }
-
-    // 2. Idle-Loop preview for Particle Emitter nodes (when not already driven by an active keyframe)
+    const anim = (globalThis.Animation as unknown as BlockbenchAnimations)?.selected;
     const nowSec = (performance.now() - (this.idleStartMs || (this.idleStartMs = performance.now()))) / 1000;
-    for (const group of Group.all) {
-      const cfg = readEmitterConfig(group);
-      if (!cfg?.previewLoop || !cfg.preset || !presets[cfg.preset]) continue;
-      if (activeEmitterBones.has(group.name.toLowerCase())) continue;
-      const fx = presets[cfg.preset];
-      const def = getParticleDef(fx.particle);
-      const maxLife = fx.motion.mode === 'parametric' ? (fx.motion.particleLifetime ?? 1) : def.lifetimeTicks[1] / 20;
-      const loopDur = Math.max(1.2, (fx.emitter.duration ?? 0) + maxLife + 0.3);
-      appendSim(fx, nowSec % loopDur, group.name);
+
+    for (const emitter of emitters) {
+      if (emitter.visibility === false) continue;
+      const animator = anim?.animators?.[emitter.uuid] as { emit?: EmitKeyframe[] } | undefined;
+      const emitKfs = Array.isArray(animator?.emit) ? animator.emit : [];
+      let hadActiveKeyframe = false;
+
+      for (const kf of emitKfs) {
+        const elapsed = time - kf.time;
+        if (elapsed < 0 || elapsed > 15) continue;
+        const presetName = kf.data_points?.[0]?.paradisu_preset || emitter.preset;
+        const fx = presetName ? presets[presetName] : undefined;
+        if (!fx) continue;
+        hadActiveKeyframe = true;
+        appendSim(fx, elapsed, emitter.mesh);
+      }
+
+      if (!hadActiveKeyframe && emitter.previewLoop && emitter.preset && presets[emitter.preset]) {
+        const fx = presets[emitter.preset];
+        const def = getParticleDef(fx.particle);
+        const maxLife = fx.motion.mode === 'parametric' ? (fx.motion.particleLifetime ?? 1) : def.lifetimeTicks[1] / 20;
+        const loopDur = Math.max(1.2, (fx.emitter.duration ?? 0) + maxLife + 0.3);
+        appendSim(fx, nowSec % loopDur, emitter.mesh);
+      }
     }
 
     if (particles.length === 0) return;
@@ -139,10 +115,7 @@ export class ParticleOverlay {
       Project &&
       Modes.animate &&
       !Timeline.playing &&
-      Group.all.some(g => {
-        const cfg = readEmitterConfig(g);
-        return Boolean(cfg?.previewLoop && cfg.preset && this.lastPresets[cfg.preset]);
-      }),
+      this.lastEmitters.some(e => Boolean(e.visibility !== false && e.previewLoop && e.preset && this.lastPresets[e.preset])),
     );
     if (hasIdle && !this.idleRaf && typeof requestAnimationFrame === 'function') {
       const step = () => {
@@ -150,7 +123,7 @@ export class ParticleOverlay {
           this.idleRaf = 0;
           return;
         }
-        this.renderFrame(this.lastTime, this.lastKeyframes, this.lastPresets);
+        this.renderFrame(this.lastTime, this.lastEmitters, this.lastPresets);
         this.idleRaf = requestAnimationFrame(step);
       };
       this.idleRaf = requestAnimationFrame(step);

@@ -1,47 +1,48 @@
 /**
  * The Paradisu Blockbench plugin:
- * - Top-level Paradisu menu & multi-mode tabbed artist panel
- * - One-click pairing (`paradisu://pair?...`) & server presets
- * - Multi-tab concurrent in-game preview & synchronized playback
- * - 3D-rigged Text Display nodes with custom resource pack font rendering
- * - Snowstorm-style Java Particle Editor & live viewport simulation
- * - Full Sound authoring, resource pack sound browser & WebAudio preview
- * - Camera nodes with visible 3D spline paths, Look-Through-Camera & in-game camera preview
+ * - Custom OutlinerElement types (Text Display, Camera, Particle Emitter) with element-specific animators
+ * - Outliner `+` menu integration, unified top-level Paradisu menu, and 4-tab sidebar panel
+ * - One-click pairing (`paradisu://pair?...`), multi-tab live preview, & synchronized playback
+ * - Snowstorm-style Java Particle Studio, live viewport simulation, & resource pack Sound Browser
  */
 import {
   defaultParticleEffect,
-  type CameraConfig,
   type JavaParticleEffect,
-  type ParticleEmitterNodeConfig,
-  type TextDisplayConfig,
+  type TextAlignment,
+  type TextBillboard,
 } from '@paradisu/animation-format';
 import { registerAuthoring } from './authoring.ts';
-import { CameraNodeRenderer, createCameraNode, readCameraConfig, writeCameraConfig } from './camera-nodes.ts';
 import { PreviewClient, type Paired, type Reply } from './client.ts';
 import {
-  createParticleEmitterNode,
-  EmitterNodeRenderer,
-  listEmitterKeyframes,
-  readEmitterConfig,
-  setEmitterOrigin,
-  triggerEmitterAtPlayhead,
-  writeEmitterConfig,
-} from './emitter-nodes.ts';
+  deleteParadisuElements,
+  registerParadisuElements,
+  selectedParentGroup,
+  type CameraElement,
+  type ParadisuElements,
+  type ParticleEmitterElement,
+  type TextDisplayElement,
+} from './elements/index.ts';
 import { FontRegistry } from './font-loader.ts';
+import {
+  ICON_CAMERA,
+  ICON_PARADISU,
+  ICON_PARTICLE_EMITTER,
+  ICON_TEXT_DISPLAY,
+  registerIcons,
+} from './icons.ts';
 import { type TimelineNow } from './live.ts';
 import { marksAt, Overlay } from './overlay.ts';
 import { DEFAULT_SERVER_URL, parsePairingInput, upsertPreset, type ServerPreset } from './pairing.ts';
-import { importSnowstormDialog, openParticleEditorDialog } from './particle-editor.ts';
+import { importSnowstormDialog } from './particle-editor.ts';
 import { ParticleOverlay } from './particle-overlay.ts';
+import { openParticleStudioDialog } from './particle-studio.ts';
 import { preparePreview } from './preview.ts';
 import { SceneCoordinator, type TabInfo } from './scene.ts';
 import { PackServer } from './server.ts';
 import { SoundLibrary } from './sound-library.ts';
-import { createTextDisplayNode, readTextConfig, TextNodeRenderer, writeTextConfig } from './text-nodes.ts';
 
 interface ModelData {
   triggers: Record<string, string | number>[];
-  textDisplays: { text: string; locator?: string; offset?: number[] }[];
   particles: Record<string, JavaParticleEffect>;
 }
 
@@ -62,9 +63,6 @@ const overlay = new Overlay();
 const particleOverlay = new ParticleOverlay();
 const fonts = new FontRegistry();
 const sounds = new SoundLibrary();
-const textRenderer = new TextNodeRenderer(fonts);
-const cameraRenderer = new CameraNodeRenderer();
-const emitterRenderer = new EmitterNodeRenderer();
 
 const scene = new SceneCoordinator(
   state => client.send('preview.state', state),
@@ -72,8 +70,11 @@ const scene = new SceneCoordinator(
 );
 
 const actions: Action[] = [];
+const addMenuEntries: unknown[] = [];
 let topMenu: BarMenu | undefined;
+let unregisterIcons: (() => void) | undefined;
 let unregisterAuthoring: (() => void) | undefined;
+let elements: ParadisuElements | undefined;
 let panel: Panel | undefined;
 let server: PackServer | undefined;
 let port = 0;
@@ -94,24 +95,54 @@ const problem = (message: string) => Blockbench.showMessageBox({ title: 'Paradis
 const attempt = (task: () => Promise<unknown>) =>
   task().catch(error => problem(error instanceof Error ? error.message : String(error)));
 
-/** Reactive Vue state for the Paradisu sidebar panel. */
+/** Reactive Vue state for the unified Paradisu sidebar panel. */
 const view = {
-  tab: 'scene' as 'scene' | 'inspector' | 'effects' | 'triggers' | 'issues',
+  tab: 'inspector' as 'inspector' | 'preview' | 'assets' | 'triggers',
   connected: false,
   status: 'Not connected',
-  player: '',
   packDir: '',
   attachedCamera: '',
-  tabs: [] as { uuid: string; slotId: string; name: string; active: boolean; previewing: boolean; live: boolean; synced: boolean; offset: [number, number, number, number] }[],
-  selectedNodeKind: '' as '' | 'text' | 'camera' | 'emitter',
-  selectedNodeName: '',
-  textCfg: null as TextDisplayConfig | null,
-  camCfg: null as CameraConfig | null,
-  emitterCfg: null as ParticleEmitterNodeConfig | null,
-  emitterOrigin: [0, 0, 0] as [number, number, number],
+  lookThroughName: '',
+  tabs: [] as {
+    uuid: string;
+    slotId: string;
+    name: string;
+    active: boolean;
+    previewing: boolean;
+    live: boolean;
+    synced: boolean;
+    offset: [number, number, number, number];
+  }[],
+  selectedKind: '' as '' | 'text' | 'camera' | 'emitter',
+  selectedName: '',
+  textProps: null as {
+    text: string;
+    lineWidth: number;
+    textOpacity: number;
+    backgroundColor: string;
+    alignment: TextAlignment;
+    billboard: TextBillboard;
+    shadow: boolean;
+    seeThrough: boolean;
+    audience: string;
+  } | null,
+  camProps: null as {
+    fov: number;
+    lookAtBone: string;
+    pathColor: string;
+    showPath: boolean;
+    showFrustum: boolean;
+  } | null,
+  emitterProps: null as {
+    preset: string;
+    shapeColor: string;
+    audience: string;
+    showShape: boolean;
+    previewLoop: boolean;
+  } | null,
   emitterKeyframes: [] as { time: number; preset: string }[],
-  lookThroughActive: false,
-  availableFonts: ['minecraft:default'] as string[],
+  lookThroughSelected: false,
+  attachedSelected: false,
   boneNames: [] as string[],
   particles: [] as { name: string; particle: string; summary: string }[],
   triggers: [] as { index: number; label: string }[],
@@ -128,7 +159,6 @@ function modelData(): ModelData {
   const stored = (Project?.paradisu ?? {}) as Partial<ModelData>;
   return {
     triggers: stored.triggers ?? [],
-    textDisplays: stored.textDisplays ?? [],
     particles: stored.particles ?? {},
   };
 }
@@ -187,25 +217,21 @@ function followTimeline(): void {
 
 function drawViewport(): void {
   const data = modelData();
-  textRenderer.sync();
-  cameraRenderer.sync(animations().selected);
-  emitterRenderer.sync(data.particles, selectedGroup()?.uuid);
+  const sel = elements?.selected();
+  elements?.textDisplay.syncAll();
+  elements?.camera.syncAll(animations().selected);
+  elements?.particleEmitter.syncAll(data.particles, sel?.kind === 'emitter' ? sel.element.uuid : undefined);
   if (!Project || !Modes.animate) {
     overlay.clear();
     particleOverlay.clear();
-    Preview.selected?.render?.();
+    if (typeof Preview !== 'undefined') Preview.selected?.render?.();
     return;
   }
   const effects = animations().selected?.animators?.effects;
   const keyframes = effects ? Object.values(effects).flatMap(ch => (Array.isArray(ch) ? ch : [])) : [];
-  overlay.draw(marksAt(Timeline.time, keyframes, data.textDisplays), fonts);
-  particleOverlay.draw(Timeline.time, keyframes, data.particles);
-  Preview.selected?.render?.();
-}
-
-function selectedGroup(): BlockbenchGroup | undefined {
-  if (Group.first_selected) return Group.first_selected;
-  return Array.isArray(Group.selected) ? Group.selected[0] : (Group.selected ?? undefined);
+  overlay.draw(marksAt(Timeline.time, keyframes), fonts);
+  particleOverlay.draw(Timeline.time, elements?.particleEmitter.ElementClass.all ?? [], data.particles);
+  if (typeof Preview !== 'undefined') Preview.selected?.render?.();
 }
 
 function refreshView(): void {
@@ -228,46 +254,76 @@ function refreshView(): void {
     };
   });
 
-  const sel = selectedGroup();
-  const tCfg = readTextConfig(sel);
-  const cCfg = readCameraConfig(sel);
-  const eCfg = readEmitterConfig(sel);
-  view.selectedNodeName = sel?.name ?? '';
-  if (tCfg) {
-    view.selectedNodeKind = 'text';
-    view.textCfg = { ...tCfg };
-    view.camCfg = null;
-    view.emitterCfg = null;
+  const sel = elements?.selected();
+  const lookCam = elements?.camera.activeLookThrough();
+  view.lookThroughName = lookCam?.name ?? '';
+
+  if (sel?.kind === 'text') {
+    const el = sel.element;
+    view.selectedKind = 'text';
+    view.selectedName = el.name;
+    view.textProps = {
+      text: el.text,
+      lineWidth: el.lineWidth,
+      textOpacity: el.textOpacity,
+      backgroundColor: el.backgroundColor,
+      alignment: el.alignment,
+      billboard: el.billboard,
+      shadow: el.shadow,
+      seeThrough: el.seeThrough,
+      audience: el.audience,
+    };
+    view.camProps = null;
+    view.emitterProps = null;
     view.emitterKeyframes = [];
-  } else if (cCfg) {
-    view.selectedNodeKind = 'camera';
-    view.camCfg = { ...cCfg };
-    view.textCfg = null;
-    view.emitterCfg = null;
+  } else if (sel?.kind === 'camera') {
+    const el = sel.element;
+    view.selectedKind = 'camera';
+    view.selectedName = el.name;
+    view.camProps = {
+      fov: el.fov,
+      lookAtBone: el.lookAtBone,
+      pathColor: el.pathColor,
+      showPath: el.showPath,
+      showFrustum: el.showFrustum,
+    };
+    view.textProps = null;
+    view.emitterProps = null;
     view.emitterKeyframes = [];
-  } else if (eCfg && sel) {
-    view.selectedNodeKind = 'emitter';
-    view.emitterCfg = { ...eCfg };
-    view.emitterOrigin = [sel.origin?.[0] ?? 0, sel.origin?.[1] ?? 0, sel.origin?.[2] ?? 0];
-    view.emitterKeyframes = listEmitterKeyframes(sel);
-    view.textCfg = null;
-    view.camCfg = null;
+  } else if (sel?.kind === 'emitter') {
+    const el = sel.element;
+    view.selectedKind = 'emitter';
+    view.selectedName = el.name;
+    view.emitterProps = {
+      preset: el.preset,
+      shapeColor: el.shapeColor,
+      audience: el.audience,
+      showShape: el.showShape,
+      previewLoop: el.previewLoop,
+    };
+    view.emitterKeyframes = elements?.particleEmitter.listEmitKeyframes(el) ?? [];
+    view.textProps = null;
+    view.camProps = null;
   } else {
-    view.selectedNodeKind = '';
-    view.textCfg = null;
-    view.camCfg = null;
-    view.emitterCfg = null;
+    view.selectedKind = '';
+    view.selectedName = '';
+    view.textProps = null;
+    view.camProps = null;
+    view.emitterProps = null;
     view.emitterKeyframes = [];
   }
-  view.lookThroughActive = Boolean(sel && cameraRenderer.activeLookThrough === sel.uuid);
-  view.availableFonts = fonts.list();
+
+  view.lookThroughSelected = Boolean(sel?.kind === 'camera' && lookCam?.uuid === sel.element.uuid);
+  view.attachedSelected = Boolean(
+    sel?.kind === 'camera' && view.attachedCamera && view.attachedCamera === sel.element.name.toLowerCase(),
+  );
   view.boneNames = Group.all.map(g => g.name);
 
   const data = modelData();
   view.particles = Object.values(data.particles).map(p => ({
     name: p.name,
     particle: p.particle,
-    summary: `${p.emitter.rateMode} ×${p.emitter.count} (${p.emitter.shape.type})`,
+    summary: `${p.emitter.rateMode} x${p.emitter.count} (${p.emitter.shape.type})`,
   }));
   view.triggers = data.triggers.map((t, index) => ({
     index,
@@ -302,10 +358,8 @@ async function connect(url: string, code: string): Promise<void> {
   saveSettings({ url, session: paired.session, presets });
   retryDelay = RETRY_DELAY;
   view.connected = true;
-  view.player = paired.player;
   view.status = `Connected as ${paired.player}`;
   say(view.status);
-  // Re-send any previously previewed active project
   if (Project && scene.get(Project.uuid)?.previewing) {
     await previewCurrent(true).catch((err: Error) => (view.status = err.message));
   }
@@ -329,7 +383,7 @@ function disconnected(code: number): void {
   scene.stopAll();
   view.connected = false;
   view.attachedCamera = '';
-  view.status = 'Disconnected from server';
+  view.status = 'Disconnected';
   say(view.status);
   if (code !== 1000 && code !== 1008) reconnect();
 }
@@ -419,9 +473,84 @@ function sendSoon(): void {
 }
 
 function reveal(message: string): void {
-  const [, kind, name] = /(Bone|Animation) `([^`]+)`/.exec(message) ?? [];
+  const [, kind, name] = /(Bone|Animation|Text Display) `([^`]+)`/.exec(message) ?? [];
   if (kind === 'Bone') Group.all.find(g => g.name.toLowerCase() === name.toLowerCase())?.select();
+  if (kind === 'Text Display') {
+    elements?.textDisplay.ElementClass.all.find(e => e.name.toLowerCase() === name.toLowerCase())?.select();
+  }
   if (kind === 'Animation') animations().all.find(a => a.name === name)?.select();
+}
+
+function toggleAttachInGameCamera(cam: CameraElement): void {
+  if (!Project) return;
+  const camName = cam.name.toLowerCase();
+  if (view.attachedCamera === camName) {
+    detachInGameCamera();
+    return;
+  }
+  if (!client.connected) return problem('Connect to a server first');
+  const slot = scene.get(Project.uuid);
+  if (!slot?.previewing) return problem('Preview this model first');
+  attempt(async () => {
+    await client.request('preview.camera', { slot: slot.slotId, camera: camName });
+    view.attachedCamera = camName;
+    refreshView();
+    say(`Attached in-game camera to ${camName}`);
+  });
+}
+
+function detachInGameCamera(): void {
+  if (!view.attachedCamera) return;
+  attempt(async () => {
+    await client.request('preview.camera', { camera: '' });
+    view.attachedCamera = '';
+    refreshView();
+    say('Detached in-game camera');
+  });
+}
+
+function createTextDisplay(): void {
+  if (!elements?.textDisplay.create('text_display', selectedParentGroup())) return;
+  view.tab = 'inspector';
+  refreshView();
+  drawViewport();
+  sendSoon();
+}
+
+function createCamera(): void {
+  if (!elements?.camera.create('camera', selectedParentGroup())) return;
+  view.tab = 'inspector';
+  refreshView();
+  drawViewport();
+  sendSoon();
+}
+
+function createParticleEmitter(): void {
+  const data = modelData();
+  let firstPreset = Object.keys(data.particles)[0];
+  if (!firstPreset) {
+    const starter = defaultParticleEffect('spark_burst');
+    editModelData(d => {
+      d.particles[starter.name] = starter;
+    });
+    firstPreset = starter.name;
+  }
+  if (!elements?.particleEmitter.create(firstPreset, 'particle_emitter', selectedParentGroup())) return;
+  view.tab = 'inspector';
+  refreshView();
+  drawViewport();
+  sendSoon();
+}
+
+function editParticlePreset(name: string): void {
+  const existing = modelData().particles[name];
+  if (!existing) return;
+  openParticleStudioDialog(existing, saved => {
+    editModelData(d => {
+      if (saved.name !== name) delete d.particles[name];
+      d.particles[saved.name] = saved;
+    });
+  });
 }
 
 function choosePackDirectory(): void {
@@ -442,7 +571,7 @@ function loadPackAssets(dir: string): void {
 
 function soundBrowserDialog(): void {
   const list = sounds.list();
-  const options = Object.fromEntries(list.map(s => [s.id, `${s.custom ? '★ ' : ''}${s.id}`]));
+  const options = Object.fromEntries(list.map(s => [s.id, `${s.custom ? '[Custom] ' : ''}${s.id}`]));
   new Dialog({
     id: 'paradisu_sound_browser',
     title: 'Paradisu Sound Browser',
@@ -454,7 +583,7 @@ function soundBrowserDialog(): void {
     buttons: ['Play Preview', 'Close'],
     onConfirm(res) {
       sounds.play(String(res.sound), { volume: Number(res.volume), pitch: Number(res.pitch) }).then(ok => {
-        if (!ok) say(`Sound ID: ${res.sound} (configure Resource Pack folder to hear custom .ogg files)`);
+        if (!ok) say(`Sound ID: ${res.sound} (set Resource Pack folder to preview custom .ogg files)`);
       });
     },
   }).show();
@@ -538,192 +667,218 @@ function exportToRepository(): void {
 }
 
 const PANEL_TEMPLATE = `
-<div style="padding: 8px; overflow-y: auto; user-select: text; font-size: 12px;">
-  <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid var(--color-border);">
-    <span style="display:flex; align-items:center; gap:6px;">
-      <span :style="{width:'8px',height:'8px',borderRadius:'50%',display:'inline-block',background: connected ? '#22c55e' : '#ef4444'}"></span>
+<div class="paradisu-panel">
+  <div class="paradisu-header">
+    <span class="paradisu-status">
+      <span class="paradisu-dot" :style="{ background: connected ? '#22c55e' : '#ef4444' }"></span>
       <strong>{{ status }}</strong>
     </span>
     <div>
-      <button v-if="!connected" @click="connect">Pair…</button>
-      <button v-if="connected" @click="disconnect">Disconnect</button>
+      <button v-if="!connected" class="paradisu-btn" @click="connect">Pair…</button>
+      <button v-if="connected" class="paradisu-btn" @click="disconnect">Disconnect</button>
     </div>
   </div>
 
-  <div style="display:flex; gap:4px; margin-bottom:8px; flex-wrap:wrap;">
-    <button @click="tab='scene'" :style="tabStyle('scene')">Scene</button>
-    <button @click="tab='inspector'" :style="tabStyle('inspector')">Inspector</button>
-    <button @click="tab='effects'" :style="tabStyle('effects')">Effects</button>
-    <button @click="tab='triggers'" :style="tabStyle('triggers')">Triggers</button>
-    <button @click="tab='issues'" :style="tabStyle('issues')">Issues ({{ problems.length }})</button>
+  <div v-if="attachedCamera" class="paradisu-camera-bar">
+    <span class="paradisu-camera-bar-label">
+      <i class="${ICON_CAMERA}"></i>
+      <span>In-Game Camera: <strong>{{ attachedCamera }}</strong></span>
+    </span>
+    <button class="paradisu-btn" @click="detachCamera">Detach</button>
+  </div>
+  <div v-if="lookThroughName" class="paradisu-camera-bar">
+    <span class="paradisu-camera-bar-label">
+      <i class="material-icons" style="font-size:15px;">visibility</i>
+      <span>Viewport Camera: <strong>{{ lookThroughName }}</strong></span>
+    </span>
+    <button class="paradisu-btn" @click="exitLookThrough">Exit</button>
   </div>
 
-  <div v-if="tab==='scene'">
-    <div style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:8px;">
-      <button :disabled="!connected" @click="sendCurrent">Preview Active</button>
-      <button :disabled="!connected" @click="bringScene">Bring Scene to Me</button>
-      <button v-if="attachedCamera" @click="detachCamera">Detach Camera</button>
-    </div>
-    <div v-for="t in tabs" :key="t.uuid" style="padding:6px; margin-bottom:4px; border:1px solid var(--color-border); border-radius:4px; background:var(--color-back);">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <strong @click="selectTab(t.uuid)" style="cursor:pointer;">{{ t.active ? '▶ ' : '' }}{{ t.name }}</strong>
-        <span style="display:flex; gap:4px;">
-          <button v-if="connected && !t.previewing && t.active" @click="sendCurrent">Show</button>
-          <button v-if="connected && t.previewing" @click="removeSlot(t.uuid)">Hide</button>
-          <button v-if="connected && t.previewing" @click="bringSlot(t.uuid)">Move</button>
-        </span>
-      </div>
-      <div v-if="t.previewing" style="display:flex; gap:8px; margin-top:4px; align-items:center;">
-        <label><input type="checkbox" :checked="t.live" @change="toggleLive(t.uuid, $event.target.checked)"> Live</label>
-        <label><input type="checkbox" :checked="t.synced" @change="toggleSync(t.uuid, $event.target.checked)"> Sync Playhead</label>
-      </div>
-    </div>
+  <div class="paradisu-tabs">
+    <button class="paradisu-tab" :class="{ active: tab==='inspector' }" @click="tab='inspector'">Inspector</button>
+    <button class="paradisu-tab" :class="{ active: tab==='preview' }" @click="tab='preview'">
+      Preview<span v-if="problems.length" class="paradisu-badge">{{ problems.length }}</span>
+    </button>
+    <button class="paradisu-tab" :class="{ active: tab==='assets' }" @click="tab='assets'">Assets</button>
+    <button class="paradisu-tab" :class="{ active: tab==='triggers' }" @click="tab='triggers'">Triggers</button>
   </div>
 
   <div v-if="tab==='inspector'">
-    <div style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:8px;">
-      <button @click="addTextNode">+ Text Display</button>
-      <button @click="addCameraNode">+ Camera</button>
-      <button @click="addEmitterNode">+ Particle Emitter</button>
+    <div class="paradisu-toolbar">
+      <button class="paradisu-btn" @click="addTextNode"><i class="${ICON_TEXT_DISPLAY}"></i> Text</button>
+      <button class="paradisu-btn" @click="addCameraNode"><i class="${ICON_CAMERA}"></i> Camera</button>
+      <button class="paradisu-btn" @click="addEmitterNode"><i class="${ICON_PARTICLE_EMITTER}"></i> Emitter</button>
     </div>
-    <div v-if="selectedNodeKind==='text' && textCfg">
-      <h4 style="margin:4px 0;">Text Display: {{ selectedNodeName }}</h4>
-      <label>Text (MiniMessage)</label>
-      <textarea v-model="textCfg.text" @input="saveText" rows="3" style="width:100%;"></textarea>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-top:4px;">
-        <label>Line Width <input type="number" v-model.number="textCfg.lineWidth" @change="saveText" style="width:100%;"></label>
-        <label>Opacity (0-255) <input type="number" v-model.number="textCfg.textOpacity" @change="saveText" style="width:100%;"></label>
-        <label>Background <input type="text" v-model="textCfg.backgroundColor" @change="saveText" style="width:100%;"></label>
-        <label>Alignment
-          <select v-model="textCfg.alignment" @change="saveText" style="width:100%;">
+
+    <div v-if="selectedKind==='text' && textProps" class="paradisu-card">
+      <div class="paradisu-section-title"><i class="${ICON_TEXT_DISPLAY}"></i> {{ selectedName }}</div>
+      <label class="paradisu-field">Text (MiniMessage)
+        <textarea v-model="textProps.text" @input="saveText" rows="3"></textarea>
+      </label>
+      <div class="paradisu-grid-2">
+        <label class="paradisu-field">Line Width <input type="number" v-model.number="textProps.lineWidth" @change="saveText"></label>
+        <label class="paradisu-field">Opacity (0-255) <input type="number" v-model.number="textProps.textOpacity" @change="saveText"></label>
+        <label class="paradisu-field">Background <input type="text" v-model="textProps.backgroundColor" @change="saveText"></label>
+        <label class="paradisu-field">Alignment
+          <select v-model="textProps.alignment" @change="saveText">
             <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
           </select>
         </label>
-        <label>Billboard
-          <select v-model="textCfg.billboard" @change="saveText" style="width:100%;">
+        <label class="paradisu-field">Billboard
+          <select v-model="textProps.billboard" @change="saveText">
             <option value="fixed">Fixed (3D)</option><option value="center">Center</option><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option>
           </select>
         </label>
-        <label>Audience <input type="text" v-model="textCfg.audience" @change="saveText" style="width:100%;"></label>
+        <label class="paradisu-field">Audience <input type="text" v-model="textProps.audience" @change="saveText"></label>
       </div>
-      <div style="display:flex; gap:10px; margin-top:6px;">
-        <label><input type="checkbox" v-model="textCfg.shadow" @change="saveText"> Shadow</label>
-        <label><input type="checkbox" v-model="textCfg.seeThrough" @change="saveText"> See Through</label>
+      <div class="paradisu-checks">
+        <label><input type="checkbox" v-model="textProps.shadow" @change="saveText"> Shadow</label>
+        <label><input type="checkbox" v-model="textProps.seeThrough" @change="saveText"> See Through</label>
       </div>
     </div>
-    <div v-else-if="selectedNodeKind==='camera' && camCfg">
-      <h4 style="margin:4px 0;">Camera: {{ selectedNodeName }}</h4>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px;">
-        <label>FOV <input type="number" v-model.number="camCfg.fov" @change="saveCam" style="width:100%;"></label>
-        <label>Path Color <input type="color" v-model="camCfg.pathColor" @change="saveCam" style="width:100%;"></label>
+
+    <div v-else-if="selectedKind==='camera' && camProps" class="paradisu-card">
+      <div class="paradisu-section-title"><i class="${ICON_CAMERA}"></i> {{ selectedName }}</div>
+      <div class="paradisu-grid-2">
+        <label class="paradisu-field">FOV <input type="number" v-model.number="camProps.fov" @change="saveCam"></label>
+        <label class="paradisu-field">Path Color <input type="color" v-model="camProps.pathColor" @change="saveCam"></label>
       </div>
-      <label style="display:block; margin-top:4px;">Look-At Bone
-        <select v-model="camCfg.lookAtBone" @change="saveCam" style="width:100%;">
-          <option value="">— None (use rotation) —</option>
+      <label class="paradisu-field" style="margin-top:6px;">Look-At Bone
+        <select v-model="camProps.lookAtBone" @change="saveCam">
+          <option value="">None (use rotation)</option>
           <option v-for="b in boneNames" :value="b">{{ b }}</option>
         </select>
       </label>
-      <div style="display:flex; gap:10px; margin-top:6px;">
-        <label><input type="checkbox" v-model="camCfg.showPath" @change="saveCam"> Show Path</label>
-        <label><input type="checkbox" v-model="camCfg.showFrustum" @change="saveCam"> Show Frustum</label>
+      <div class="paradisu-checks">
+        <label><input type="checkbox" v-model="camProps.showPath" @change="saveCam"> Show Path</label>
+        <label><input type="checkbox" v-model="camProps.showFrustum" @change="saveCam"> Show Frustum</label>
       </div>
-      <div style="display:flex; gap:4px; margin-top:8px; flex-wrap:wrap;">
-        <button @click="toggleLookThrough">{{ lookThroughActive ? 'Exit Camera View' : 'Look Through Camera' }}</button>
-        <button v-if="connected" @click="attachInGameCamera">Attach In-Game Camera</button>
+      <div class="paradisu-toolbar" style="margin-top:8px; margin-bottom:0;">
+        <button class="paradisu-btn" :class="{ 'paradisu-btn-accent': lookThroughSelected }" @click="toggleLookThrough">
+          {{ lookThroughSelected ? 'Exit Camera View' : 'Look Through Camera' }}
+        </button>
+        <button v-if="connected" class="paradisu-btn" :class="{ 'paradisu-btn-accent': attachedSelected }" @click="toggleAttachCamera">
+          {{ attachedSelected ? 'Detach In-Game Camera' : (attachedCamera ? 'Switch In-Game Camera' : 'Attach In-Game Camera') }}
+        </button>
       </div>
     </div>
-    <div v-else-if="selectedNodeKind==='emitter' && emitterCfg">
-      <h4 style="margin:4px 0;">Particle Emitter: {{ selectedNodeName }}</h4>
-      <label style="display:block; margin-bottom:4px;">Particle Preset
-        <select v-model="emitterCfg.preset" @change="saveEmitter" style="width:100%;">
-          <option value="">— Select preset —</option>
+
+    <div v-else-if="selectedKind==='emitter' && emitterProps" class="paradisu-card">
+      <div class="paradisu-section-title"><i class="${ICON_PARTICLE_EMITTER}"></i> {{ selectedName }}</div>
+      <label class="paradisu-field">Particle Preset
+        <select v-model="emitterProps.preset" @change="saveEmitter">
+          <option value="">Select preset</option>
           <option v-for="p in particles" :value="p.name">{{ p.name }} ({{ p.particle }})</option>
         </select>
       </label>
-      <div style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:6px;">
-        <button v-if="emitterCfg.preset" @click="editParticle(emitterCfg.preset)">Edit in Studio…</button>
-        <button @click="newParticleForEmitter">+ New Preset…</button>
-        <button @click="triggerEmitter" :disabled="!emitterCfg.preset" style="font-weight:bold;">+ Trigger at Playhead</button>
+      <div class="paradisu-toolbar" style="margin-top:6px;">
+        <button class="paradisu-btn paradisu-btn-accent" @click="emitNow" :disabled="!emitterProps.preset">Emit at Playhead</button>
+        <button v-if="emitterProps.preset" class="paradisu-btn" @click="editParticle(emitterProps.preset)">Edit Studio…</button>
+        <button class="paradisu-btn" @click="newParticleForEmitter">New Preset…</button>
       </div>
-      <div style="font-size:11px; margin-bottom:4px;">Base Origin (BB units)</div>
-      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:4px; margin-bottom:6px;">
-        <label>X <input type="number" step="1" v-model.number="emitterOrigin[0]" @change="saveEmitterOrigin" style="width:100%;"></label>
-        <label>Y <input type="number" step="1" v-model.number="emitterOrigin[1]" @change="saveEmitterOrigin" style="width:100%;"></label>
-        <label>Z <input type="number" step="1" v-model.number="emitterOrigin[2]" @change="saveEmitterOrigin" style="width:100%;"></label>
+      <div class="paradisu-grid-2">
+        <label class="paradisu-field">Shape Color <input type="color" v-model="emitterProps.shapeColor" @change="saveEmitter"></label>
+        <label class="paradisu-field">Audience <input type="text" v-model="emitterProps.audience" @change="saveEmitter" placeholder="all"></label>
       </div>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-bottom:6px;">
-        <label>Shape Color <input type="color" v-model="emitterCfg.shapeColor" @change="saveEmitter" style="width:100%;"></label>
-        <label>Audience <input type="text" v-model="emitterCfg.audience" @change="saveEmitter" placeholder="all" style="width:100%;"></label>
+      <div class="paradisu-checks">
+        <label><input type="checkbox" v-model="emitterProps.showShape" @change="saveEmitter"> Show Shape</label>
+        <label><input type="checkbox" v-model="emitterProps.previewLoop" @change="saveEmitter"> Idle Loop Preview</label>
       </div>
-      <div style="display:flex; gap:10px; margin-bottom:6px;">
-        <label><input type="checkbox" v-model="emitterCfg.showShape" @change="saveEmitter"> Show Shape</label>
-        <label><input type="checkbox" v-model="emitterCfg.previewLoop" @change="saveEmitter"> Idle Loop Preview</label>
-      </div>
-      <div v-if="emitterKeyframes.length" style="border-top:1px solid var(--color-border); padding-top:4px; margin-top:4px;">
-        <div style="font-size:11px; opacity:0.8; margin-bottom:2px;">Timeline Triggers</div>
-        <div v-for="(kf, idx) in emitterKeyframes" :key="idx" @click="jumpToTime(kf.time)"
-          style="display:flex; justify-content:space-between; padding:2px 4px; cursor:pointer; border-radius:3px; background:var(--color-back); margin-bottom:2px;">
+      <div v-if="emitterKeyframes.length" style="margin-top:8px; border-top:1px solid var(--color-border); padding-top:4px;">
+        <div class="paradisu-section-title" style="margin-top:0;">Emit Keyframes</div>
+        <div v-for="(kf, idx) in emitterKeyframes" :key="idx" @click="jumpToTime(kf.time)" class="paradisu-list-row" style="cursor:pointer;">
           <span>{{ kf.time.toFixed(2) }}s</span>
           <small>{{ kf.preset }}</small>
         </div>
       </div>
     </div>
-    <p v-else style="color:var(--color-subtle_text);">Select a Text Display, Camera, or Particle Emitter group in the Outliner to edit its properties.</p>
+
+    <p v-else class="paradisu-empty">Select a Text Display, Camera, or Particle Emitter in the Outliner to edit its properties.</p>
   </div>
 
-  <div v-if="tab==='effects'">
-    <div style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:8px;">
-      <button @click="newParticle">+ Particle Preset</button>
-      <button @click="addEmitterNode">+ Particle Emitter</button>
-      <button @click="importSnowstorm">Import Snowstorm…</button>
-      <button @click="openSoundBrowser">Sound Browser…</button>
-      <button @click="pickPack">Pack Folder…</button>
+  <div v-if="tab==='preview'">
+    <div class="paradisu-toolbar">
+      <button class="paradisu-btn paradisu-btn-accent" :disabled="!connected" @click="sendCurrent">Preview Active</button>
+      <button class="paradisu-btn" :disabled="!connected" @click="bringScene">Bring Scene to Me</button>
     </div>
-    <div v-for="p in particles" :key="p.name" style="display:flex; justify-content:space-between; align-items:center; padding:4px; border-bottom:1px solid var(--color-border);">
-      <div><strong>{{ p.name }}</strong><br><small>{{ p.particle }} · {{ p.summary }}</small></div>
-      <div style="display:flex; gap:4px;">
-        <button @click="editParticle(p.name)">Edit</button>
-        <button @click="deleteParticle(p.name)">×</button>
+    <div v-for="t in tabs" :key="t.uuid" class="paradisu-card" :class="{ 'active-tab': t.active }">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong @click="selectTab(t.uuid)" style="cursor:pointer;">{{ t.name }}</strong>
+        <span style="display:flex; gap:4px;">
+          <button v-if="connected && !t.previewing && t.active" class="paradisu-btn" @click="sendCurrent">Show</button>
+          <button v-if="connected && t.previewing" class="paradisu-btn" @click="removeSlot(t.uuid)">Hide</button>
+          <button v-if="connected && t.previewing" class="paradisu-btn" @click="bringSlot(t.uuid)">Move</button>
+        </span>
+      </div>
+      <div v-if="t.previewing" class="paradisu-checks" style="margin-top:4px;">
+        <label><input type="checkbox" :checked="t.live" @change="toggleLive(t.uuid, $event.target.checked)"> Live</label>
+        <label><input type="checkbox" :checked="t.synced" @change="toggleSync(t.uuid, $event.target.checked)"> Sync Playhead</label>
+      </div>
+    </div>
+
+    <div v-if="problems.length" style="margin-top:8px;">
+      <div class="paradisu-section-title">Validation Issues ({{ problems.length }})</div>
+      <div v-for="(p, idx) in problems" :key="idx" @click="revealIssue(p.message)" class="paradisu-card" style="cursor:pointer;">
+        <strong>{{ p.severity }}</strong>: {{ p.message }}
       </div>
     </div>
   </div>
 
-  <div v-if="tab==='triggers'">
-    <button @click="addTrigger" style="margin-bottom:6px;">+ Add Trigger</button>
-    <div v-for="t in triggers" :key="t.index" style="display:flex; justify-content:space-between; align-items:center; padding:4px; border-bottom:1px solid var(--color-border);">
-      <span>{{ t.label }}</span>
-      <button @click="deleteTrigger(t.index)">×</button>
+  <div v-if="tab==='assets'">
+    <div class="paradisu-section-title" style="margin-top:0;">Particle Presets</div>
+    <div class="paradisu-toolbar">
+      <button class="paradisu-btn" @click="newParticle">New Preset…</button>
+      <button class="paradisu-btn" @click="importSnowstorm">Import Snowstorm…</button>
     </div>
+    <div v-if="particles.length" class="paradisu-card" style="padding:2px 4px;">
+      <div v-for="p in particles" :key="p.name" class="paradisu-list-row">
+        <div><strong>{{ p.name }}</strong><br><small>{{ p.particle }} · {{ p.summary }}</small></div>
+        <div style="display:flex; gap:4px;">
+          <button class="paradisu-btn" @click="editParticle(p.name)">Edit</button>
+          <button class="paradisu-icon-btn" title="Delete preset" @click="deleteParticle(p.name)"><i class="material-icons" style="font-size:15px;">close</i></button>
+        </div>
+      </div>
+    </div>
+    <p v-else class="paradisu-empty">No particle presets yet.</p>
+
+    <div class="paradisu-section-title">Resource Pack &amp; Audio</div>
+    <div class="paradisu-toolbar">
+      <button class="paradisu-btn" @click="openSoundBrowser">Sound Browser…</button>
+      <button class="paradisu-btn" @click="pickPack">Pack Folder…</button>
+    </div>
+    <p v-if="packDir" class="paradisu-empty" style="word-break:break-all;">{{ packDir }}</p>
   </div>
 
-  <div v-if="tab==='issues'">
-    <p v-if="!problems.length" style="color:var(--color-subtle_text);">No validation issues.</p>
-    <ul v-else style="padding-left:14px;">
-      <li v-for="p in problems" @click="revealIssue(p.message)" style="cursor:pointer; margin-bottom:4px;">
-        <strong>{{ p.severity }}</strong>: {{ p.message }}
-      </li>
-    </ul>
+  <div v-if="tab==='triggers'">
+    <div class="paradisu-toolbar">
+      <button class="paradisu-btn" @click="addTrigger">Add Trigger…</button>
+    </div>
+    <div v-if="triggers.length" class="paradisu-card" style="padding:2px 4px;">
+      <div v-for="t in triggers" :key="t.index" class="paradisu-list-row">
+        <span>{{ t.label }}</span>
+        <button class="paradisu-icon-btn" title="Delete trigger" @click="deleteTrigger(t.index)"><i class="material-icons" style="font-size:15px;">close</i></button>
+      </div>
+    </div>
+    <p v-else class="paradisu-empty">No triggers configured.</p>
   </div>
 </div>`;
 
 function createPanel(): Panel {
   return new Panel('paradisu', {
     name: 'Paradisu',
-    icon: 'movie',
+    icon: ICON_PARADISU,
     condition: { modes: ['edit', 'animate'] },
     default_position: { slot: 'right_bar', height: 420 },
     component: {
       data: () => view,
       methods: {
-        tabStyle(name: string) {
-          return view.tab === name ? 'border-bottom: 2px solid var(--color-accent); font-weight: bold;' : '';
-        },
         connect: connectDialog,
         disconnect: () => {
           clearTimeout(retryTimer);
           scene.stopAll();
           client.close();
           view.connected = false;
+          view.attachedCamera = '';
           view.status = 'Not connected';
         },
         sendCurrent: () => attempt(() => previewCurrent()),
@@ -769,74 +924,53 @@ function createPanel(): Panel {
           refreshView();
           followTimeline();
         },
-        addTextNode: () => {
-          createTextDisplayNode();
-          refreshView();
+        addTextNode: createTextDisplay,
+        addCameraNode: createCamera,
+        addEmitterNode: createParticleEmitter,
+        saveText: () => {
+          const sel = elements?.selected();
+          if (sel?.kind !== 'text' || !view.textProps) return;
+          Object.assign(sel.element as TextDisplayElement, view.textProps);
+          if (Project) Project.saved = false;
           drawViewport();
           sendSoon();
         },
-        addCameraNode: () => {
-          createCameraNode();
-          refreshView();
-          drawViewport();
-          sendSoon();
-        },
-        addEmitterNode: () => {
-          const data = modelData();
-          let firstPreset = Object.keys(data.particles)[0];
-          if (!firstPreset) {
-            const starter = defaultParticleEffect('spark_burst');
-            editModelData(d => {
-              d.particles[starter.name] = starter;
-            });
-            firstPreset = starter.name;
-          }
-          createParticleEmitterNode(firstPreset);
-          view.tab = 'inspector';
-          refreshView();
+        saveCam: () => {
+          const sel = elements?.selected();
+          if (sel?.kind !== 'camera' || !view.camProps) return;
+          Object.assign(sel.element as CameraElement, view.camProps);
+          if (Project) Project.saved = false;
           drawViewport();
           sendSoon();
         },
         saveEmitter: () => {
-          const sel = selectedGroup();
-          if (sel && view.emitterCfg) {
-            writeEmitterConfig(sel, view.emitterCfg);
-            drawViewport();
-            sendSoon();
-          }
+          const sel = elements?.selected();
+          if (sel?.kind !== 'emitter' || !view.emitterProps) return;
+          Object.assign(sel.element as ParticleEmitterElement, view.emitterProps);
+          if (Project) Project.saved = false;
+          drawViewport();
+          sendSoon();
         },
-        saveEmitterOrigin: () => {
-          const sel = selectedGroup();
-          if (sel) {
-            setEmitterOrigin(sel, [
-              Number(view.emitterOrigin[0]) || 0,
-              Number(view.emitterOrigin[1]) || 0,
-              Number(view.emitterOrigin[2]) || 0,
-            ]);
-            drawViewport();
-            sendSoon();
-          }
-        },
-        triggerEmitter: () => {
-          const sel = selectedGroup();
-          if (!sel || !view.emitterCfg) return;
-          if (!triggerEmitterAtPlayhead(sel, view.emitterCfg)) {
+        emitNow: () => {
+          const sel = elements?.selected();
+          if (sel?.kind !== 'emitter') return;
+          if (!elements?.particleEmitter.emitAtPlayhead(sel.element)) {
             return problem('Select an animation in Animate mode first');
           }
-          say(`Added particle trigger for "${sel.name}" at ${Timeline.time.toFixed(2)}s`);
+          say(`Added Emit keyframe for "${sel.element.name}" at ${Timeline.time.toFixed(2)}s`);
           refreshView();
           drawViewport();
           sendSoon();
         },
         newParticleForEmitter: () => {
-          const sel = selectedGroup();
-          openParticleEditorDialog(defaultParticleEffect('spark_burst'), saved => {
+          const sel = elements?.selected();
+          openParticleStudioDialog(defaultParticleEffect('spark_burst'), saved => {
             editModelData(d => {
               d.particles[saved.name] = saved;
             });
-            if (sel && view.emitterCfg) {
-              view.emitterCfg.preset = saved.name;
-              writeEmitterConfig(sel, view.emitterCfg);
+            if (sel?.kind === 'emitter') {
+              sel.element.preset = saved.name;
+              if (Project) Project.saved = false;
               refreshView();
               drawViewport();
               sendSoon();
@@ -847,65 +981,31 @@ function createPanel(): Panel {
           Timeline.setTime(time);
           drawViewport();
         },
-        saveText: () => {
-          const sel = selectedGroup();
-          if (sel && view.textCfg) {
-            writeTextConfig(sel, view.textCfg);
-            drawViewport();
-            sendSoon();
-          }
-        },
-        saveCam: () => {
-          const sel = selectedGroup();
-          if (sel && view.camCfg) {
-            writeCameraConfig(sel, view.camCfg);
-            drawViewport();
-            sendSoon();
-          }
-        },
         toggleLookThrough: () => {
-          const sel = selectedGroup();
-          if (!sel) return;
-          cameraRenderer.toggleLookThrough(sel.uuid);
+          const sel = elements?.selected();
+          if (sel?.kind !== 'camera') return;
+          elements?.camera.toggleLookThrough(sel.element.uuid);
           refreshView();
         },
-        attachInGameCamera: () => {
-          const sel = selectedGroup();
-          if (!Project || !sel) return;
-          const slot = scene.get(Project.uuid);
-          if (!slot?.previewing) return problem('Preview this model first');
-          const camName = sel.name.toLowerCase();
-          attempt(async () => {
-            await client.request('preview.camera', { slot: slot.slotId, camera: camName });
-            view.attachedCamera = camName;
-            say(`Attached in-game camera to ${camName}`);
-          });
+        exitLookThrough: () => {
+          elements?.camera.toggleLookThrough(undefined);
+          refreshView();
         },
-        detachCamera: () => {
-          attempt(async () => {
-            await client.request('preview.camera', { camera: '' });
-            view.attachedCamera = '';
-            say('Detached in-game camera');
-          });
+        toggleAttachCamera: () => {
+          const sel = elements?.selected();
+          if (sel?.kind !== 'camera') return;
+          toggleAttachInGameCamera(sel.element);
         },
+        detachCamera: detachInGameCamera,
         newParticle: () => {
-          openParticleEditorDialog(defaultParticleEffect('spark_burst'), saved => {
+          openParticleStudioDialog(defaultParticleEffect('spark_burst'), saved => {
             editModelData(d => {
               d.particles[saved.name] = saved;
             });
             say(`Saved particle preset "${saved.name}"`);
           });
         },
-        editParticle: (name: string) => {
-          const existing = modelData().particles[name];
-          if (!existing) return;
-          openParticleEditorDialog(existing, saved => {
-            editModelData(d => {
-              if (saved.name !== name) delete d.particles[name];
-              d.particles[saved.name] = saved;
-            });
-          });
-        },
+        editParticle: editParticlePreset,
         deleteParticle: (name: string) => {
           editModelData(d => {
             delete d.particles[name];
@@ -930,19 +1030,15 @@ function createPanel(): Panel {
   });
 }
 
-function makeAction(id: string, name: string, icon: string, click: () => void): Action {
-  const a = new Action(`paradisu_${id}`, { name, icon, click });
+function makeAction(id: string, name: string, icon: string, click: () => void, category?: string): Action {
+  const a = new Action(`paradisu_${id}`, { name, icon, category, click });
   actions.push(a);
   return a;
 }
 
 const writeData = ({ model }: CompileEvent) => {
   const stored = modelData();
-  if (
-    stored.triggers.length > 0 ||
-    stored.textDisplays.length > 0 ||
-    Object.keys(stored.particles).length > 0
-  ) {
+  if (stored.triggers.length > 0 || Object.keys(stored.particles).length > 0) {
     model.paradisu = stored;
   }
 };
@@ -980,7 +1076,31 @@ const onCloseProject = (proj?: BlockbenchProject) => {
   }
   refreshView();
 };
-const onSelection = () => refreshView();
+const onSelection = () => {
+  refreshView();
+  drawViewport();
+};
+
+const onKeyDown = (event: KeyboardEvent) => {
+  if (!Modes.animate || (event.key !== 'Delete' && event.key !== 'Backspace')) return;
+  const tag = (event.target as HTMLElement | null)?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (event.target as HTMLElement | null)?.isContentEditable) return;
+  // Let Blockbench delete selected keyframes first when any keyframe is selected
+  if ((Timeline as unknown as { selected?: unknown[] }).selected?.length) return;
+  const selected = [
+    ...(elements?.textDisplay.ElementClass.selected ?? []),
+    ...(elements?.camera.ElementClass.selected ?? []),
+    ...(elements?.particleEmitter.ElementClass.selected ?? []),
+  ];
+  if (selected.length === 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  deleteParadisuElements(selected, () => {
+    refreshView();
+    drawViewport();
+    sendSoon();
+  });
+};
 
 const TIMELINE_EVENTS: TimelineEvent[] = [
   'timeline_play',
@@ -994,12 +1114,28 @@ BBPlugin.register('paradisu', {
   title: 'Paradisu',
   author: 'Paradisu',
   description: 'Author and live-preview Paradisu animated models, text displays, particles, sounds, and cameras',
-  icon: 'movie',
-  version: '0.4.0',
+  icon: ICON_PARADISU,
+  version: '0.5.0',
   variant: 'desktop',
   min_version: '5.0.0',
   onload() {
+    unregisterIcons = registerIcons();
     unregisterAuthoring = registerAuthoring();
+    if (typeof OutlinerElement !== 'undefined' && typeof NodePreviewController !== 'undefined') {
+      elements = registerParadisuElements({
+        fonts,
+        getPresets: () => modelData().particles,
+        onChange: () => {
+          refreshView();
+          drawViewport();
+          sendSoon();
+        },
+        onEditPreset: editParticlePreset,
+        onToggleAttachInGame: toggleAttachInGameCamera,
+        isAttachedInGame: cam => view.attachedCamera === cam.name.toLowerCase(),
+      });
+    }
+
     client.onStatus = status => say(status === 'loading' ? 'Client loading preview pack…' : `Pack ${status}`);
     client.onClose = disconnected;
     client.onError = message => (view.status = message);
@@ -1013,44 +1149,49 @@ BBPlugin.register('paradisu', {
     Blockbench.on('close_project', onCloseProject);
     Blockbench.on('update_selection', onSelection);
     TIMELINE_EVENTS.forEach(ev => Blockbench.on(ev, onTimeline));
+    if (typeof document !== 'undefined') document.addEventListener('keydown', onKeyDown, true);
+
+    const addTextAction = makeAction('add_text', 'Add Text Display', ICON_TEXT_DISPLAY, createTextDisplay, 'edit');
+    const addCameraAction = makeAction('add_camera', 'Add Camera', ICON_CAMERA, createCamera, 'edit');
+    const addEmitterAction = makeAction('add_emitter', 'Add Particle Emitter', ICON_PARTICLE_EMITTER, createParticleEmitter, 'edit');
+
+    // Add custom elements to Blockbench's native Outliner `+` dropdown
+    if (BarItems.add_element?.side_menu?.structure) {
+      const sep = new MenuSeparator('paradisu');
+      addMenuEntries.push(sep, addTextAction, addCameraAction, addEmitterAction);
+      BarItems.add_element.side_menu.structure.push(...addMenuEntries);
+    }
 
     panel = createPanel();
     topMenu = new BarMenu(
       'paradisu',
       [
-        makeAction('connect', 'Pair / Connect…', 'link', connectDialog),
-        makeAction('preview', 'Preview Current Model', 'play_circle', () => attempt(() => previewCurrent())),
+        addTextAction,
+        addCameraAction,
+        addEmitterAction,
         '-',
-        makeAction('add_text', 'Add Text Display', 'title', () => {
-          createTextDisplayNode();
-          refreshView();
-          drawViewport();
-          sendSoon();
-        }),
-        makeAction('add_camera', 'Add Camera', 'videocam', () => {
-          createCameraNode();
-          refreshView();
-          drawViewport();
-          sendSoon();
-        }),
-        makeAction('add_emitter', 'Add Particle Emitter', 'blur_on', () => {
-          const firstPreset = Object.keys(modelData().particles)[0] ?? '';
-          createParticleEmitterNode(firstPreset);
-          view.tab = 'inspector';
-          refreshView();
-          drawViewport();
-          sendSoon();
-        }),
-        makeAction('particle_editor', 'Particle Effect Editor…', 'auto_awesome', () => {
-          openParticleEditorDialog(defaultParticleEffect('spark_burst'), saved => {
+        makeAction('particle_studio', 'Particle Studio…', 'auto_awesome', () => {
+          openParticleStudioDialog(defaultParticleEffect('spark_burst'), saved => {
             editModelData(d => {
               d.particles[saved.name] = saved;
             });
           });
         }),
+        makeAction('import_snowstorm', 'Import Snowstorm Particle…', 'file_open', () => {
+          importSnowstormDialog(imported => {
+            editModelData(d => {
+              d.particles[imported.name] = imported;
+            });
+            say(`Imported Snowstorm particle "${imported.name}"`);
+          });
+        }),
         makeAction('sound_browser', 'Sound Browser…', 'volume_up', soundBrowserDialog),
-        makeAction('pack_dir', 'Set Resource Pack Folder…', 'folder_open', choosePackDirectory),
         '-',
+        makeAction('connect', 'Pair / Connect…', 'link', connectDialog),
+        makeAction('preview', 'Preview Current Model', 'play_circle', () => attempt(() => previewCurrent())),
+        makeAction('detach_camera', 'Detach In-Game Camera', 'videocam_off', detachInGameCamera),
+        '-',
+        makeAction('pack_dir', 'Set Resource Pack Folder…', 'folder_open', choosePackDirectory),
         makeAction('export', 'Save to Resource Pack Repository…', 'upload', exportToRepository),
         makeAction('place', 'Place Released Model…', 'add_location', placeDialog),
       ],
@@ -1079,12 +1220,25 @@ BBPlugin.register('paradisu', {
     Blockbench.removeListener('close_project', onCloseProject);
     Blockbench.removeListener('update_selection', onSelection);
     TIMELINE_EVENTS.forEach(ev => Blockbench.removeListener(ev, onTimeline));
+    if (typeof document !== 'undefined') document.removeEventListener('keydown', onKeyDown, true);
+
+    if (BarItems.add_element?.side_menu?.structure) {
+      const s = BarItems.add_element.side_menu.structure;
+      for (const entry of addMenuEntries) {
+        const idx = s.indexOf(entry);
+        if (idx !== -1) s.splice(idx, 1);
+      }
+    }
+    addMenuEntries.splice(0);
+
     overlay.clear();
     particleOverlay.clear();
-    textRenderer.clear();
-    cameraRenderer.clear();
-    emitterRenderer.clear();
+    elements?.unregister();
+    elements = undefined;
     unregisterAuthoring?.();
+    unregisterAuthoring = undefined;
+    unregisterIcons?.();
+    unregisterIcons = undefined;
     panel?.delete();
     panel = undefined;
     topMenu?.delete();
@@ -1092,6 +1246,7 @@ BBPlugin.register('paradisu', {
     actions.splice(0).forEach(a => a.delete());
     client.close();
     view.connected = false;
+    view.attachedCamera = '';
     server?.stop();
     server = undefined;
   },

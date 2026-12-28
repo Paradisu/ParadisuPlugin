@@ -28,7 +28,8 @@ export type {
 } from './types.ts';
 export type { JavaParticleData, JavaParticleEffect } from './particles.ts';
 export { defaultParticleEffect, importSnowstormJson } from './particles.ts';
-export { CAMERA_CHANNEL, TEXT_CHANNEL, TEXT_SECONDS } from './effects.ts';
+export { CAMERA_TYPE, PARTICLE_EMITTER_TYPE, TEXT_DISPLAY_TYPE } from './types.ts';
+export { TEXT_SECONDS } from './effects.ts';
 export { FORMAT_VERSION };
 
 export const DEFAULT_NAMESPACE = 'paradisu_models';

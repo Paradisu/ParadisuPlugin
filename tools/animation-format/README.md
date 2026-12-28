@@ -22,19 +22,16 @@ their form. `build` replaces `<pack dir>/assets/paradisu_models` and nothing els
 | Bundle `<model>/model.bbmodel` | The model without its effects track, which the server bakes |
 | Bundle `<model>/animation.json` | Per animation, sound and particle keyframes by tick and timed texts; default triggers, lasting texts, and which bones have an item and at what scale |
 
-## Effects and timed text
+## Custom elements and effects
 
-Both live on an animation's effects track. Sound and particle keyframes are Blockbench's own. Timed text is on a channel named `paradisu_text`, which the Blockbench plugin adds. The plugin also adds these fields to a keyframe's data point:
+Paradisu adds three custom Blockbench element types (`paradisu_text_display`, `paradisu_camera`, `paradisu_particle_emitter`), each with its own animator channels. On export, each custom element is promoted into a virtual bone in `model.bbmodel` (carrying its `position`/`rotation`/`scale` keyframes) while its custom channels are extracted into `animation.json`:
 
-| Field | On | Meaning | Default |
+| Element / Track | Channel | Fields | Exported to `animation.json` |
 | --- | --- | --- | --- |
-| `paradisu_audience` | sound, particle, text | Who of those watching gets it: `all`, `trigger`, `permission:<node>` or a registered selector | `all` |
-| `paradisu_text` | text | MiniMessage | required |
-| `paradisu_seconds` | text | How long it shows | `2` |
-| `paradisu_bone` | text | The bone it is at | the model's position |
-| `paradisu_height` | text | Blocks above that | `0` |
-
-In `animation.json` they are `audience` on an effect, and `texts` (`start` and `end` in ticks, `text`, `locator`, `offset`, `audience`) on an animation.
+| `paradisu_text_display` | `text` | `paradisu_text`, `paradisu_seconds` (default `2`), `paradisu_audience` | `animations[clip].texts[]` + `textNodes[]` |
+| `paradisu_camera` | `cut` | `paradisu_camera_action` (`attach` or `release`), `paradisu_audience` | `animations[clip].cameraCuts[]` + `cameras[]` |
+| `paradisu_particle_emitter` | `emit` | `paradisu_preset` (optional override), `paradisu_audience` | `animations[clip].effects[]` (`type: "particle"`) |
+| `Effects` track | `sound` | `paradisu_volume`, `paradisu_pitch`, `paradisu_pitch_variance`, `paradisu_sound_source`, `paradisu_positional`, `paradisu_stop_on_end`, `paradisu_seed`, `paradisu_audience` | `animations[clip].effects[]` (`type: "sound"`) |
 
 ## Triggers and text
 

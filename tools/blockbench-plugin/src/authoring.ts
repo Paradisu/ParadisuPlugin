@@ -1,38 +1,41 @@
 /**
- * Registers Paradisu's timeline channels, keyframe properties, and Group node properties in Blockbench.
+ * Registers Paradisu's keyframe properties in Blockbench.
  * Call before models are opened: Blockbench drops unknown properties when loading a `.bbmodel`.
+ *
+ * - `emit` (ParadisuParticleEmitterAnimator): optional preset & audience overrides
+ * - `cut` (ParadisuCameraAnimator): attach / release action & audience
+ * - `text` (ParadisuTextDisplayAnimator): timed text, duration, & audience
+ * - `sound` (native EffectAnimator): volume, pitch, variance, category, positional, stop_on_end, seed, audience
  */
-import { CAMERA_CHANNEL, TEXT_CHANNEL, TEXT_SECONDS } from '@paradisu/animation-format';
+import { CAMERA_TYPE, TEXT_SECONDS } from '@paradisu/animation-format';
 
 type FieldDef = [string, 'string' | 'number' | 'boolean', string, string[], string | number | boolean];
 
-/** Fields shown in the keyframe panel and saved with the keyframe, by the channels they belong to. */
+/** Fields shown in the keyframe panel and saved with the keyframe, scoped to their exact channels. */
 const KEYFRAME_FIELDS: FieldDef[] = [
-  // Timed text channel
-  ['paradisu_text', 'string', 'Text (MiniMessage)', [TEXT_CHANNEL], ''],
-  ['paradisu_seconds', 'number', 'Shown for (seconds)', [TEXT_CHANNEL], TEXT_SECONDS],
-  ['paradisu_bone', 'string', 'At bone (optional)', [TEXT_CHANNEL], ''],
-  ['paradisu_height', 'number', 'Blocks above', [TEXT_CHANNEL], 0],
-  // Rich sound fields
-  ['paradisu_volume', 'number', 'Volume (0–10)', ['sound'], 1],
-  ['paradisu_pitch', 'number', 'Pitch (0.5–2.0)', ['sound'], 1],
-  ['paradisu_pitch_variance', 'number', 'Pitch variance (±)', ['sound'], 0],
+  // ParadisuTextDisplayAnimator `text` channel
+  ['paradisu_text', 'string', 'Text (MiniMessage)', ['text'], ''],
+  ['paradisu_seconds', 'number', 'Shown for (seconds)', ['text'], TEXT_SECONDS],
+  // ParadisuParticleEmitterAnimator `emit` channel (blank inherits from emitter element)
+  ['paradisu_preset', 'string', 'Preset override (optional)', ['emit'], ''],
+  // ParadisuCameraAnimator `cut` channel ('attach' or 'release')
+  ['paradisu_camera_action', 'string', 'Action (attach or release)', ['cut'], 'attach'],
+  // Native Effects `sound` channel
+  ['paradisu_volume', 'number', 'Volume (0-10)', ['sound'], 1],
+  ['paradisu_pitch', 'number', 'Pitch (0.5-2.0)', ['sound'], 1],
+  ['paradisu_pitch_variance', 'number', 'Pitch variance', ['sound'], 0],
   ['paradisu_sound_source', 'string', 'Category (block, master, music, ambient, ...)', ['sound'], 'block'],
   ['paradisu_positional', 'boolean', 'Positional (3D at bone)', ['sound'], true],
   ['paradisu_stop_on_end', 'boolean', 'Stop when animation ends', ['sound'], false],
   ['paradisu_seed', 'string', 'Seed (optional integer)', ['sound'], ''],
-  // Particle preset reference
-  ['paradisu_preset', 'string', 'Paradisu particle preset', ['particle'], ''],
-  // Camera cutscene channel
-  ['paradisu_camera_node', 'string', 'Camera bone (or "release")', [CAMERA_CHANNEL], ''],
   // Shared audience field
-  ['paradisu_audience', 'string', 'Audience (all, trigger, permission:…)', ['sound', 'particle', TEXT_CHANNEL, CAMERA_CHANNEL], ''],
+  ['paradisu_audience', 'string', 'Audience (all, trigger, permission:...)', ['sound', 'emit', 'cut', 'text'], ''],
 ];
 
 /**
  * Call before models are opened: Blockbench drops what it does not know about as it loads a file.
  *
- * @return removes it all again
+ * @return removes all registered keyframe properties
  */
 export function registerAuthoring(): () => void {
   const properties: Property[] = KEYFRAME_FIELDS.map(
@@ -43,27 +46,20 @@ export function registerAuthoring(): () => void {
         condition: point => channels.includes(point.keyframe.channel),
       }),
   );
-
-  // Decorated Group properties for Text Display, Camera, and Particle Emitter nodes (persisted in `.bbmodel` `groups[]`)
-  properties.push(
-    new Property(Group, 'string', 'paradisu_text_display', { default: '', exposed: false }),
-    new Property(Group, 'string', 'paradisu_camera', { default: '', exposed: false }),
-    new Property(Group, 'string', 'paradisu_particle_emitter', { default: '', exposed: false }),
-  );
-
-  EffectAnimator.addChannel(TEXT_CHANNEL, { name: 'Paradisu text', mutable: false, max_data_points: 1 });
-  EffectAnimator.addChannel(CAMERA_CHANNEL, { name: 'Paradisu camera', mutable: false, max_data_points: 1 });
-
-  for (const animation of (globalThis.Animation as unknown as BlockbenchAnimations).all) {
-    const effects = animation.animators?.effects;
-    if (effects) {
-      if (!effects[TEXT_CHANNEL]) Vue.set(effects, TEXT_CHANNEL, []);
-      if (!effects[CAMERA_CHANNEL]) Vue.set(effects, CAMERA_CHANNEL, []);
-    }
+  // Hide Z-axis input on ParadisuCamera rotation keyframes (Minecraft Java cameras do not support Z roll)
+  const zProp = KeyframeDataPoint?.properties?.z;
+  const origZCondition = zProp?.condition;
+  if (zProp) {
+    zProp.condition = point => {
+      if (point?.keyframe?.channel === 'rotation' && point.keyframe.animator?.type === CAMERA_TYPE) {
+        return false;
+      }
+      return typeof origZCondition === 'function' ? origZCondition(point) : Boolean(point?.keyframe?.transform);
+    };
   }
+
   return () => {
     properties.forEach(property => property.delete());
-    delete EffectAnimator.prototype.channels[TEXT_CHANNEL];
-    delete EffectAnimator.prototype.channels[CAMERA_CHANNEL];
+    if (zProp) zProp.condition = origZCondition;
   };
 }
