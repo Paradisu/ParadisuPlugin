@@ -180,7 +180,7 @@ declare global {
     paradisu_text_display?: string;
     paradisu_camera?: string;
     select(): void;
-    addTo(parent?: BlockbenchGroup | 'root'): BlockbenchGroup;
+    addTo(parent?: BlockbenchGroup): BlockbenchGroup;
     init(): BlockbenchGroup;
     createUniqueName(): void;
   }
@@ -188,7 +188,8 @@ declare global {
   const Group: {
     new (options?: { name?: string; origin?: [number, number, number] }): BlockbenchGroup;
     all: BlockbenchGroup[];
-    selected: BlockbenchGroup | null;
+    selected: BlockbenchGroup | BlockbenchGroup[] | null | undefined;
+    first_selected?: BlockbenchGroup | null;
   };
 
   const Preview: {

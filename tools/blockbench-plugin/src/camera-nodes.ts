@@ -209,6 +209,11 @@ export class CameraNodeRenderer {
   }
 }
 
+function selectedGroup(): BlockbenchGroup | undefined {
+  if (Group.first_selected) return Group.first_selected;
+  return Array.isArray(Group.selected) ? Group.selected[0] : (Group.selected ?? undefined);
+}
+
 /** Creates a new Camera Group node in the active Blockbench project. */
 export function createCameraNode(name = 'camera'): BlockbenchGroup | undefined {
   if (!Project) return undefined;
@@ -216,7 +221,7 @@ export function createCameraNode(name = 'camera'): BlockbenchGroup | undefined {
   const group = new Group({ name });
   group.createUniqueName();
   group.paradisu_camera = JSON.stringify(defaultCameraConfig());
-  group.addTo(Group.selected ?? 'root').init();
+  group.addTo(selectedGroup()).init();
   group.select();
   Undo.finishEdit('Add Paradisu Camera');
   return group;

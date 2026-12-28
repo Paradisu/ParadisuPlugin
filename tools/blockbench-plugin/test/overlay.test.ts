@@ -11,11 +11,11 @@ const keyframes: EffectKeyframeData[] = [
 
 test('texts and particles show for their time only', () => {
   const texts = (time: number) => marksAt(time, keyframes, [{ text: '<b>Always', offset: [0, 1, 0] }]).map(m => m.text);
-  assert.deepEqual(texts(0), ['Always', '✦ flame (approximate)']);
-  assert.deepEqual(texts(0.5), ['Always']);
-  assert.deepEqual(texts(1), ['Always', 'Hello']);
-  assert.deepEqual(texts(1.45), ['Always', 'Hello']);
-  assert.deepEqual(texts(1.5), ['Always']);
+  assert.deepEqual(texts(0), ['<b>Always', '<gray>✦ flame (approximate)']);
+  assert.deepEqual(texts(0.5), ['<b>Always']);
+  assert.deepEqual(texts(1), ['<b>Always', '<gold>Hello']);
+  assert.deepEqual(texts(1.45), ['<b>Always', '<gold>Hello']);
+  assert.deepEqual(texts(1.5), ['<b>Always']);
   assert.deepEqual(marksAt(1.2, keyframes, [])[0].offset, [0, 2, 0]);
 });
 

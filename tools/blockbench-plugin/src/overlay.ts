@@ -3,13 +3,15 @@
  * particle files, Blockbench plays by itself.
  */
 import { TEXT_CHANNEL, TEXT_SECONDS } from '@paradisu/animation-format';
+import type { FontRegistry } from './font-loader.ts';
+import { renderTextDisplayCanvas } from './text-renderer.ts';
 
 /** Seconds a particle is marked for. */
 const PARTICLE_SECONDS = 0.5;
 /** Model units per block. */
 const BLOCK = 16;
-/** The height of a line of text in game, in model units. */
-const LINE = 4;
+/** 1 Minecraft pixel = 1/40 block = 0.4 Blockbench units. */
+const UNITS_PER_PIXEL = 0.4;
 
 export interface EffectKeyframeData {
   channel: string;
@@ -43,9 +45,8 @@ export function marksAt(
   const tick = time * 20;
   const within = (start: number, seconds: number) =>
     tick >= Math.round(start * 20) && tick < Math.round(start * 20) + Math.round(seconds * 20);
-  const plain = (text: string) => text.replace(/<[^<>]*>/g, '');
   const marks: Mark[] = lasting.map(({ text, locator, offset }) => ({
-    text: plain(text),
+    text,
     bone: locator,
     offset: [offset?.[0] ?? 0, offset?.[1] ?? 0, offset?.[2] ?? 0],
   }));
@@ -54,12 +55,12 @@ export function marksAt(
       if (keyframe.channel === TEXT_CHANNEL && point.paradisu_text) {
         if (!within(keyframe.time, Number(point.paradisu_seconds ?? TEXT_SECONDS))) continue;
         marks.push({
-          text: plain(point.paradisu_text),
+          text: point.paradisu_text,
           bone: point.paradisu_bone || undefined,
           offset: [0, Number(point.paradisu_height ?? 0), 0],
         });
       } else if (keyframe.channel === 'particle' && point.effect && !point.file && within(keyframe.time, PARTICLE_SECONDS)) {
-        marks.push({ text: `✦ ${point.effect} (approximate)`, bone: point.locator || undefined, offset: [0, 0, 0] });
+        marks.push({ text: `<gray>✦ ${point.effect} (approximate)`, bone: point.locator || undefined, offset: [0, 0, 0] });
       }
     }
   }
@@ -71,7 +72,7 @@ export class Overlay {
   private readonly sprites = new Map<string, THREE.Sprite>();
 
   /** Draws these marks and nothing else. */
-  draw(marks: Mark[]): void {
+  draw(marks: Mark[], fonts?: FontRegistry): void {
     if (!Project || marks.length === 0) return this.clear();
     if (this.root?.parent !== Project.model_3d) {
       this.clear();
@@ -84,7 +85,7 @@ export class Overlay {
       unused.delete(key);
       let sprite = this.sprites.get(key);
       if (!sprite) {
-        sprite = label(mark.text);
+        sprite = label(mark.text, fonts);
         this.sprites.set(key, sprite);
         this.root!.add(sprite);
       }
@@ -118,24 +119,16 @@ export class Overlay {
   }
 }
 
-/** A line of text which always faces the camera. */
-function label(text: string): THREE.Sprite {
-  const canvas = document.createElement('canvas');
-  const context = canvas.getContext('2d')!;
-  const font = '32px sans-serif';
-  context.font = font;
-  canvas.width = Math.ceil(context.measureText(text).width) + 16;
-  canvas.height = 44;
-  // Resizing a canvas forgets its settings
-  context.font = font;
-  context.textBaseline = 'middle';
-  context.fillStyle = 'rgba(0, 0, 0, 0.4)';
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.fillStyle = '#ffffff';
-  context.fillText(text, 8, canvas.height / 2);
-  const sprite = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), depthTest: false }),
+/** A billboarded MiniMessage text sprite rendered with the Text Display canvas renderer. */
+function label(text: string, fonts?: FontRegistry): THREE.Sprite {
+  const { canvas, pixelWidth, pixelHeight } = renderTextDisplayCanvas(
+    { text, backgroundColor: 'default', alignment: 'center', shadow: true, lineWidth: 200 },
+    fonts,
   );
-  sprite.scale.set((canvas.width / canvas.height) * LINE, LINE, 1);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.LinearFilter;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
+  sprite.scale.set(pixelWidth * UNITS_PER_PIXEL, pixelHeight * UNITS_PER_PIXEL, 1);
   return sprite;
 }

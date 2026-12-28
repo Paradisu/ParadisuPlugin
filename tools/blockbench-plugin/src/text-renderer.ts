@@ -4,6 +4,7 @@
  */
 import type { TextDisplayConfig } from '@paradisu/animation-format';
 import { defaultGlyphAdvance, type FontRegistry } from './font-loader.ts';
+import { minecraftGlyph } from './minecraft-font.ts';
 
 export interface TextStyle {
   color: string;
@@ -276,13 +277,41 @@ export function renderTextDisplayCanvas(
           x += glyph.advance + (run.style.bold ? 1 : 0);
           continue;
         }
-        if (config.shadow) {
-          ctx.fillStyle = 'rgba(0, 0, 0, 0.75)';
-          ctx.fillText(ch, (x + 1) * SCALE, (y + 1) * SCALE);
+        const pixelGlyph = !font?.ttf ? minecraftGlyph(ch) : undefined;
+        const adv = pixelGlyph
+          ? pixelGlyph.width + 1 + (run.style.bold ? 1 : 0)
+          : fonts
+            ? fonts.measureChar(ch, run.style.font, run.style.bold)
+            : defaultGlyphAdvance(ch);
+
+        if (pixelGlyph) {
+          const drawPixels = (ox: number, oy: number, color: string) => {
+            ctx.fillStyle = color;
+            for (let row = 0; row < pixelGlyph.rows.length; row++) {
+              const bits = pixelGlyph.rows[row];
+              if (!bits) continue;
+              const italicShift = run.style.italic ? (row < 2 ? 1 : row >= 5 ? -1 : 0) : 0;
+              for (let col = 0; col < 5; col++) {
+                if (bits & (1 << (4 - col))) {
+                  ctx.fillRect((x + col + ox + italicShift) * SCALE, (y + row + oy) * SCALE, SCALE, SCALE);
+                  if (run.style.bold) {
+                    ctx.fillRect((x + col + ox + italicShift + 1) * SCALE, (y + row + oy) * SCALE, SCALE, SCALE);
+                  }
+                }
+              }
+            }
+          };
+          if (config.shadow) drawPixels(1, 1, 'rgba(0, 0, 0, 0.75)');
+          drawPixels(0, 0, run.style.color);
+        } else {
+          if (config.shadow) {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.75)';
+            ctx.fillText(ch, (x + 1) * SCALE, (y + 1) * SCALE);
+          }
+          ctx.fillStyle = run.style.color;
+          ctx.fillText(ch, x * SCALE, y * SCALE);
         }
         ctx.fillStyle = run.style.color;
-        ctx.fillText(ch, x * SCALE, y * SCALE);
-        const adv = fonts ? fonts.measureChar(ch, run.style.font, run.style.bold) : defaultGlyphAdvance(ch);
         if (run.style.underlined) {
           ctx.fillRect(x * SCALE, (y + 8) * SCALE, adv * SCALE, SCALE);
         }

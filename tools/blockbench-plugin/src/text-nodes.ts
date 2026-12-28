@@ -124,6 +124,11 @@ export class TextNodeRenderer {
   }
 }
 
+function selectedGroup(): BlockbenchGroup | undefined {
+  if (Group.first_selected) return Group.first_selected;
+  return Array.isArray(Group.selected) ? Group.selected[0] : (Group.selected ?? undefined);
+}
+
 /** Creates a new Text Display Group node in the active Blockbench project. */
 export function createTextDisplayNode(name = 'text_display'): BlockbenchGroup | undefined {
   if (!Project) return undefined;
@@ -131,7 +136,7 @@ export function createTextDisplayNode(name = 'text_display'): BlockbenchGroup | 
   const group = new Group({ name });
   group.createUniqueName();
   group.paradisu_text_display = JSON.stringify(defaultTextDisplayConfig());
-  group.addTo(Group.selected ?? 'root').init();
+  group.addTo(selectedGroup()).init();
   group.select();
   Undo.finishEdit('Add Paradisu Text Display');
   return group;

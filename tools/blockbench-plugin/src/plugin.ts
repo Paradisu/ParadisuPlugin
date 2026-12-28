@@ -176,8 +176,13 @@ function drawViewport(): void {
   const effects = animations().selected?.animators?.effects;
   const keyframes = effects ? Object.values(effects).flatMap(ch => (Array.isArray(ch) ? ch : [])) : [];
   const data = modelData();
-  overlay.draw(marksAt(Timeline.time, keyframes, data.textDisplays));
+  overlay.draw(marksAt(Timeline.time, keyframes, data.textDisplays), fonts);
   particleOverlay.draw(Timeline.time, keyframes, data.particles);
+}
+
+function selectedGroup(): BlockbenchGroup | undefined {
+  if (Group.first_selected) return Group.first_selected;
+  return Array.isArray(Group.selected) ? Group.selected[0] : (Group.selected ?? undefined);
 }
 
 function refreshView(): void {
@@ -200,7 +205,7 @@ function refreshView(): void {
     };
   });
 
-  const sel = Group.selected;
+  const sel = selectedGroup();
   const tCfg = readTextConfig(sel);
   const cCfg = readCameraConfig(sel);
   view.selectedNodeName = sel?.name ?? '';
@@ -702,29 +707,33 @@ function createPanel(): Panel {
           sendSoon();
         },
         saveText: () => {
-          if (Group.selected && view.textCfg) {
-            writeTextConfig(Group.selected, view.textCfg);
+          const sel = selectedGroup();
+          if (sel && view.textCfg) {
+            writeTextConfig(sel, view.textCfg);
             drawViewport();
             sendSoon();
           }
         },
         saveCam: () => {
-          if (Group.selected && view.camCfg) {
-            writeCameraConfig(Group.selected, view.camCfg);
+          const sel = selectedGroup();
+          if (sel && view.camCfg) {
+            writeCameraConfig(sel, view.camCfg);
             drawViewport();
             sendSoon();
           }
         },
         toggleLookThrough: () => {
-          if (!Group.selected) return;
-          cameraRenderer.toggleLookThrough(Group.selected.uuid);
+          const sel = selectedGroup();
+          if (!sel) return;
+          cameraRenderer.toggleLookThrough(sel.uuid);
           refreshView();
         },
         attachInGameCamera: () => {
-          if (!Project || !Group.selected) return;
+          const sel = selectedGroup();
+          if (!Project || !sel) return;
           const slot = scene.get(Project.uuid);
           if (!slot?.previewing) return problem('Preview this model first');
-          const camName = Group.selected.name.toLowerCase();
+          const camName = sel.name.toLowerCase();
           attempt(async () => {
             await client.request('preview.camera', { slot: slot.slotId, camera: camName });
             view.attachedCamera = camName;
